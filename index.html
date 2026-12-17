@@ -781,7 +781,8 @@
       <div class="drawer-label">Batas Deteksi Alat Mati</div>
       <div class="drawer-row">
         <select id="timeoutSelect" onchange="updateTimeoutSetting()">
-          <option value="35000">Mode Wokwi (35 dtk tanpa sinyal = MATI)</option>
+          <option value="60000">Mode Wokwi Lambat (60 dtk tanpa sinyal = MATI)</option>
+          <option value="35000">Mode Wokwi Standar (35 dtk tanpa sinyal = MATI)</option>
           <option value="15000">Mode Cepat (15 dtk tanpa sinyal = MATI)</option>
           <option value="8000">Mode ESP32 Asli (8 dtk tanpa sinyal = MATI)</option>
         </select>
@@ -1113,7 +1114,7 @@
     let topicId = localStorage.getItem("inkubator_topic") || "inkubator-telur-001";
     let mqttUser = localStorage.getItem("inkubator_user") || "";
     let mqttPass = localStorage.getItem("inkubator_pass") || "";
-    let offlineTimeoutMs = parseInt(localStorage.getItem("inkubator_timeout") || "35000", 10);
+    let offlineTimeoutMs = parseInt(localStorage.getItem("inkubator_timeout") || "60000", 10);
     let soundEnabled = localStorage.getItem("inkubator_sound") !== "0";
     let activeRange = "sec";
     let chartMetric = "temp";
@@ -1156,6 +1157,7 @@
     let lastSlotKey = "";
     let rafPending = false;
     let audioCtx = null;
+    let lwtGraceTimer = null;
     let brokerStateHtml = "<strong>Menghubungkan ke broker MQTT...</strong>";
 
     function setHelperMsg(html) {
@@ -1474,9 +1476,9 @@
       const opts = {
         clientId,
         clean: true,
-        keepalive: 25,
+        keepalive: 45,
         reconnectPeriod: 2500,
-        connectTimeout: 8000
+        connectTimeout: 12000
       };
       if (mqttUser) opts.username = mqttUser;
       if (mqttPass) opts.password = mqttPass;
@@ -1510,18 +1512,28 @@
       client.on("message", (topic, message) => {
         const text = message.toString();
         if (topic === topicId + "/status") {
-          if (text === "offline" && wasOnline) {
-            const now = Date.now();
-            wasOnline = false;
-            offlineSince = lastMsgTime || now;
-            pushEvent("offline", "Alat Terputus (LWT)", "ESP32 kehilangan koneksi ke broker", now);
-            playBeep(true);
-            scheduleChartDraw();
+          if (text === "online") {
+            clearTimeout(lwtGraceTimer);
+            lwtGraceTimer = null;
+          } else if (text === "offline" && wasOnline && !lwtGraceTimer) {
+            lwtGraceTimer = setTimeout(() => {
+              lwtGraceTimer = null;
+              if (!wasOnline) return;
+              const now = Date.now();
+              wasOnline = false;
+              offlineSince = lastMsgTime || now;
+              lastMsgTime = 0;
+              pushEvent("offline", "Alat Terputus (LWT)", "ESP32 kehilangan koneksi ke broker", now);
+              playBeep(true);
+              scheduleChartDraw();
+            }, 6000);
           }
           return;
         }
         try {
           const data = JSON.parse(text);
+          clearTimeout(lwtGraceTimer);
+          lwtGraceTimer = null;
           handleIncomingTelemetry(data);
         } catch (e) { console.error(e); }
       });
@@ -1572,6 +1584,7 @@
       localStorage.setItem("inkubator_pass", mqttPass);
 
       updateTopicLabels();
+      clearTimeout(lwtGraceTimer); lwtGraceTimer = null;
       state = createDefaultState();
       lastMsgTime = 0; wasOnline = false; offlineSince = 0;
       lastAlertTs = { overheat: 0, cold: 0, sensor: 0 };
@@ -1727,6 +1740,8 @@
       demoMode = next;
       clearInterval(demoTimer);
       demoTimer = null;
+      clearTimeout(lwtGraceTimer);
+      lwtGraceTimer = null;
 
       if (demoMode) {
         if (client) { try { client.end(true); } catch (_) {} client = null; }

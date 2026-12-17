@@ -33,8 +33,8 @@ const char* TOPIC_ID    = "inkubator-telur-001-pizz";
 #define RELAY_ACTIVE_HIGH true
 
 // ===================== KONSTANTA WAKTU =====================
-const unsigned long SENSOR_INTERVAL_MS   = 2000;
-const unsigned long TELEMETRY_INTERVAL_MS = 2000;
+const unsigned long SENSOR_INTERVAL_MS    = 2000;
+const unsigned long TELEMETRY_INTERVAL_MS = 1000; // Kirim tiap 1 dtk alat agar tetap responsif di Wokwi lambat
 const unsigned long MANUAL_TIMEOUT_MS    = 300000UL; // Pengaman 5 menit kembali ke AUTO
 const unsigned long DAY_DURATION_MS      = 86400000UL;
 
@@ -220,9 +220,9 @@ void publishTelemetry() {
   char buf[512];
   size_t len = serializeJson(doc, buf, sizeof(buf));
   bool pubOk = mqtt.publish(topicTelemetry.c_str(), (const uint8_t*)buf, len, false);
-  Serial.printf("[TEL] T=%.1fC H=%.1f%% Lamp=%s Fan=%s -> %s (%s)\n",
+  Serial.printf("[TEL] T=%.1fC H=%.1f%% Lamp=%s Fan=%s (%s)\n",
     currentTemp, currentHum, lampOn ? "ON" : "OFF", fanOn ? "ON" : "OFF",
-    topicTelemetry.c_str(), pubOk ? "OK" : "GAGAL");
+    pubOk ? "OK" : "GAGAL");
 }
 
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
@@ -351,6 +351,7 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
 }
 
 unsigned long lastWifiRetryMs  = 0;
+bool          wasMqttConnected = false;
 
 void connectWifiInitial() {
   Serial.printf("[WIFI] Menghubungkan ke %s...\n", WIFI_SSID);
@@ -374,15 +375,23 @@ void connectWifiInitial() {
 void ensureWifi() {
   if (WiFi.status() == WL_CONNECTED) return;
   unsigned long now = millis();
-  if (now - lastWifiRetryMs < 10000) return;
+  if (now - lastWifiRetryMs < 15000) return;
   lastWifiRetryMs = now;
   Serial.println("[WIFI] Koneksi terputus, mencoba reconnect...");
-  WiFi.disconnect();
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.reconnect();
 }
 
 void ensureMqtt() {
-  if (WiFi.status() != WL_CONNECTED || mqtt.connected()) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (mqtt.connected()) {
+    wasMqttConnected = true;
+    return;
+  }
+  if (wasMqttConnected) {
+    wasMqttConnected = false;
+    digitalWrite(STATUS_LED, LOW);
+    Serial.printf("[MQTT] Koneksi terputus! rc=%d\n", mqtt.state());
+  }
   unsigned long now = millis();
   if (now - lastMqttRetryMs < 3000) return;
   lastMqttRetryMs = now;
@@ -398,6 +407,7 @@ void ensureMqtt() {
   }
 
   if (ok) {
+    wasMqttConnected = true;
     Serial.println("[MQTT] Terhubung!");
     digitalWrite(STATUS_LED, HIGH);
     mqtt.publish(topicStatus.c_str(), "online", true);
@@ -505,6 +515,8 @@ void setup() {
 
   mqtt.setServer(MQTT_BROKER, MQTT_PORT);
   mqtt.setBufferSize(512); // Wajib >= 512 agar JSON telemetry tidak terpotong
+  mqtt.setKeepAlive(60);   // Toleransi 60 dtk agar Wokwi lambat (~10%) tidak putus
+  mqtt.setSocketTimeout(15);
   mqtt.setCallback(onMqttMessage);
 
   lastSecTickMs = millis();
