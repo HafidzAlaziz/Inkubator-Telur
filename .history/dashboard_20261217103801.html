@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Inkubator Telur IoT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f0e0d;
+      --chassis: #181614;
+      --surface: #211e1b;
+      --surface-hi: #2a2622;
+      --border: #322c26;
+      --text: #f5efe6;
+      --muted: #9a8f82;
+      --amber: #f59e0b;
+      --amber-glow: rgba(245, 158, 11, 0.25);
+      --ok: #34d399;
+      --ok-dim: rgba(52, 211, 153, 0.14);
+      --cold: #38bdf8;
+      --cold-dim: rgba(56, 189, 248, 0.14);
+      --danger: #fb7185;
+      --danger-dim: rgba(251, 113, 133, 0.16);
+      --warn-dim: rgba(245, 158, 11, 0.16);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 50% -10%, rgba(245, 158, 11, 0.09), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 16px 14px 40px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+
+    .app {
+      width: 100%;
+      max-width: 430px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* TOP BAR */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      background: var(--danger-dim);
+      color: var(--danger);
+      border: 1px solid rgba(251, 113, 133, 0.25);
+      transition: all 0.3s ease;
+    }
+    .status-chip.online {
+      background: var(--ok-dim);
+      color: var(--ok);
+      border-color: rgba(52, 211, 153, 0.28);
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+    .status-chip.online .status-dot {
+      animation: breathe 2s infinite ease-in-out;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .day-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .day-pill:hover { border-color: var(--amber); background: var(--surface-hi); }
+    .day-pill span { color: var(--muted); font-weight: 500; }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .icon-btn:hover, .icon-btn.active {
+      color: var(--text);
+      border-color: var(--amber);
+      background: var(--surface-hi);
+    }
+
+    /* SETTINGS DRAWER */
+    .drawer {
+      display: none;
+      background: var(--chassis);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      gap: 8px;
+    }
+    .drawer.open { display: flex; flex-direction: column; }
+    .drawer-label {
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .drawer-row { display: flex; gap: 8px; }
+    .drawer-row input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    .drawer-row input:focus { border-color: var(--amber); }
+    .btn-connect {
+      background: var(--amber);
+      color: #16120c;
+      border: none;
+      border-radius: 10px;
+      padding: 0 14px;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    /* PANEL CHASSIS */
+    .panel {
+      background: var(--chassis);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 16px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    }
+
+    /* HERO CHAMBER */
+    .chamber-panel {
+      padding: 12px 12px 14px;
+      position: relative;
+      overflow: hidden;
+    }
+    .chamber-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2px 4px 10px;
+    }
+    .chamber-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .chamber-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .chamber-svg-box {
+      position: relative;
+      border-radius: 14px;
+      background: #12100e;
+      border: 1px solid #2a241f;
+      overflow: hidden;
+    }
+    .chamber-svg-box svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* SVG ANIMATIONS */
+    .bulb-halo, .heat-waves, .egg-rim {
+      opacity: 0;
+      transition: opacity 0.45s ease;
+    }
+    .bulb-glass { transition: fill 0.35s ease; }
+    .bulb-filament { transition: stroke 0.35s ease; }
+
+    .chamber-svg-box.lamp-on .bulb-halo {
+      opacity: 1;
+      animation: glowPulse 2.4s infinite ease-in-out;
+    }
+    .chamber-svg-box.lamp-on .heat-waves {
+      opacity: 0.75;
+    }
+    .chamber-svg-box.lamp-on .egg-rim {
+      opacity: 0.65;
+    }
+    .chamber-svg-box.lamp-on .bulb-glass {
+      fill: #fde68a;
+    }
+    .chamber-svg-box.lamp-on .bulb-filament {
+      stroke: #fffbeb;
+    }
+
+    .heat-wave-line {
+      stroke-dasharray: 4 5;
+      animation: heatDrift 1.8s linear infinite;
+    }
+
+    .egg-group {
+      transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .chamber-svg-box.turning .egg-item {
+      animation: eggRock 0.85s ease-in-out;
+    }
+    .hatch-crack {
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+    .chamber-svg-box.lockdown .hatch-crack {
+      opacity: 0.85;
+    }
+
+    .steam-dot {
+      animation: steamRise 3s infinite ease-out;
+      opacity: 0;
+    }
+    .steam-dot.d2 { animation-delay: 0.9s; }
+    .steam-dot.d3 { animation-delay: 1.8s; }
+    .chamber-svg-box.low-hum .steam-group { opacity: 0.15; }
+    .water-fill { transition: y 0.5s ease, height 0.5s ease, fill 0.4s ease; }
+    .chamber-svg-box.low-hum .water-fill { fill: #d97706; }
+
+    .dht-led { animation: blinkSlow 2.2s infinite; }
+
+    /* Day progress bar under chamber */
+    .hatch-bar-wrap {
+      margin-top: 12px;
+      padding: 0 2px;
+    }
+    .hatch-bar-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .hatch-bar-meta strong { color: var(--text); }
+    .hatch-track {
+      height: 6px;
+      background: #27221d;
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+    .hatch-fill {
+      height: 100%;
+      width: 24%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #d97706, #fbbf24);
+      transition: width 0.5s ease;
+    }
+
+    /* METRICS GRID */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .metric-card {
+      background: var(--chassis);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+    .metric-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .kicker {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .metric-big {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: baseline;
+      gap: 3px;
+    }
+    .metric-big small {
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .meter-rail {
+      position: relative;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8 0%, #34d399 34%, #34d399 66%, #fb7185 100%);
+      margin-bottom: 10px;
+      opacity: 0.9;
+    }
+    .meter-pin {
+      position: absolute;
+      top: 50%;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--text);
+      border: 2.5px solid var(--chassis);
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.25), 0 2px 6px rgba(0,0,0,0.6);
+      transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      width: fit-content;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 7px;
+    }
+    .tag.ok { background: var(--ok-dim); color: var(--ok); }
+    .tag.cold { background: var(--cold-dim); color: var(--cold); }
+    .tag.warn { background: var(--warn-dim); color: var(--amber); }
+    .tag.danger { background: var(--danger-dim); color: var(--danger); }
+
+    /* HEATER & MODE PANEL */
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .lamp-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      transition: all 0.3s ease;
+    }
+    .lamp-pill.on {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.45);
+      box-shadow: 0 0 16px rgba(245, 158, 11, 0.22);
+    }
+    .lamp-led {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #575049;
+    }
+    .lamp-pill.on .lamp-led {
+      background: #fbbf24;
+      box-shadow: 0 0 10px #f59e0b;
+    }
+
+    .seg-control {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #12100e;
+      padding: 4px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+    }
+    .seg-control button {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 10px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .seg-control button.active {
+      background: var(--surface-hi);
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+    }
+
+    .manual-drawer {
+      display: none;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border);
+    }
+    .manual-drawer.show { display: block; }
+    .power-btn {
+      width: 100%;
+      border: 1px solid transparent;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.12s ease, filter 0.2s;
+    }
+    .power-btn:active { transform: scale(0.98); }
+    .power-btn.turn-on {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #161109;
+      box-shadow: 0 4px 16px rgba(245, 158, 11, 0.3);
+    }
+    .power-btn.turn-off {
+      background: rgba(251, 113, 133, 0.16);
+      color: #fda4af;
+      border-color: rgba(251, 113, 133, 0.4);
+    }
+    .safe-note {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      margin-top: 8px;
+    }
+
+    /* TURN EGG PANEL */
+    .turn-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .turn-info { flex: 1; }
+    .turn-next {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .turn-next strong { color: var(--text); font-size: 14px; }
+    .turn-slots {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .slot-dot {
+      width: 24px;
+      height: 7px;
+      border-radius: 999px;
+      background: #2b2621;
+      transition: background 0.3s ease;
+    }
+    .slot-dot.done {
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.35);
+    }
+    .turn-ratio {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: 4px;
+    }
+    .turn-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .btn-turn {
+      border: none;
+      background: var(--ok);
+      color: #08231a;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 10px 14px;
+      border-radius: 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.12s, opacity 0.2s;
+    }
+    .btn-turn:active { transform: scale(0.96); }
+    .btn-turn:disabled {
+      background: #2c2824;
+      color: #6b635a;
+      cursor: not-allowed;
+    }
+    .btn-reset-link {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    .btn-reset-link:hover { color: var(--text); }
+
+    /* GRAPH PANEL */
+    .chart-meta {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .chart-wrap {
+      width: 100%;
+      height: 135px;
+      position: relative;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* TARGET & PHASE PANEL */
+    .phase-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .phase-btn {
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.2s ease;
+    }
+    .phase-btn b {
+      display: block;
+      font-size: 12px;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+    .phase-btn small { font-size: 10px; }
+    .phase-btn.active {
+      border-color: var(--amber);
+      background: rgba(245, 158, 11, 0.12);
+    }
+    .phase-btn.active b { color: #fcd34d; }
+
+    .target-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 8px;
+      align-items: end;
+    }
+    .field label {
+      display: block;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field input {
+      width: 100%;
+      padding: 10px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: #12100e;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      outline: none;
+    }
+    .field input:focus { border-color: var(--amber); }
+    .btn-save {
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 11px;
+      border: none;
+      background: var(--text);
+      color: #141210;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.12s;
+    }
+    .btn-save:active { transform: scale(0.97); }
+
+    /* TOAST */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translate(-50%, 80px);
+      background: #2b2621;
+      border: 1px solid var(--amber);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 9px 16px;
+      border-radius: 999px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      z-index: 50;
+    }
+    .toast.show { transform: translate(-50%, 0); }
+
+    @keyframes breathe {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    @keyframes glowPulse {
+      0%, 100% { opacity: 0.95; }
+      50% { opacity: 0.65; }
+    }
+    @keyframes heatDrift {
+      from { stroke-dashoffset: 18; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes eggRock {
+      0% { transform: rotate(0deg); }
+      25% { transform: rotate(-16deg); }
+      65% { transform: rotate(16deg); }
+      100% { transform: rotate(0deg); }
+    }
+    @keyframes steamRise {
+      0% { transform: translateY(0); opacity: 0; }
+      30% { opacity: 0.65; }
+      100% { transform: translateY(-22px); opacity: 0; }
+    }
+    @keyframes blinkSlow {
+      0%, 85%, 100% { opacity: 0.25; }
+      92% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- TOP BAR -->
+    <div class="topbar">
+      <div class="brand">
+        <div id="statusPill" class="status-chip">
+          <span class="status-dot"></span>
+          <span id="statusText">OFFLINE</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="dayPill" class="day-pill" onclick="editDay()">
+          Hari 5 <span>/ 21</span>
+        </button>
+        <button id="btnSettings" class="icon-btn" onclick="toggleSettings()" title="Pengaturan ID Alat">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- DRAWER PENGATURAN ID MQTT -->
+    <div id="settingsDrawer" class="drawer">
+      <div class="drawer-label">ID Perangkat MQTT (samakan dengan TOPIC_ID ESP32)</div>
+      <div class="drawer-row">
+        <input id="topicInput" class="mono" type="text" value="inkubator-telur-001" />
+        <button class="btn-connect" onclick="reconnectTopic()">Hubungkan</button>
+      </div>
+    </div>
+
+    <!-- VISUALISASI LIVE CHAMBER -->
+    <div class="panel chamber-panel">
+      <div class="chamber-header">
+        <div>
+          <div class="chamber-title">Inkubator Telur IoT</div>
+          <div id="topicSubtitle" class="chamber-sub mono">ID: inkubator-telur-001</div>
+        </div>
+        <div id="lampBadge" class="lamp-pill">
+          <span class="lamp-led"></span>
+          <span id="lampStatusText">PEMANAS MATI</span>
+        </div>
+      </div>
+
+      <div id="chamberWrap" class="chamber-svg-box">
+        <svg viewBox="0 0 360 185" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="lampGlow" cx="50%" cy="24%" r="65%">
+              <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.48" />
+              <stop offset="50%" stop-color="#f59e0b" stop-opacity="0.14" />
+              <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="eggGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#f8ebd8" />
+              <stop offset="60%" stop-color="#e7cba9" />
+              <stop offset="100%" stop-color="#b89066" />
+            </linearGradient>
+            <linearGradient id="foilGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#3a3530" />
+              <stop offset="50%" stop-color="#6b635a" />
+              <stop offset="100%" stop-color="#3a3530" />
+            </linearGradient>
+          </defs>
+
+          <!-- Ambient Heater Glow -->
+          <rect class="bulb-halo" x="0" y="0" width="360" height="185" fill="url(#lampGlow)" />
+
+          <!-- Reflektor Aluminium Foil di Plafon -->
+          <rect x="70" y="6" width="220" height="5" rx="2.5" fill="url(#foilGrad)" />
+
+          <!-- Lubang Ventilasi -->
+          <g fill="#25201b">
+            <rect x="346" y="28" width="8" height="4" rx="2" />
+            <rect x="346" y="37" width="8" height="4" rx="2" />
+            <rect x="6" y="142" width="8" height="4" rx="2" />
+            <rect x="6" y="151" width="8" height="4" rx="2" />
+          </g>
+
+          <!-- Lampu Pijar 25-40W -->
+          <g>
+            <rect x="169" y="11" width="22" height="12" rx="3" fill="#463f38" stroke="#62584f" stroke-width="1" />
+            <path class="bulb-glass" d="M172 23 H188 L192 35 A15 15 0 1 1 168 35 Z" fill="#2e2a25" stroke="#5c534a" stroke-width="1.2" />
+            <path class="bulb-filament" d="M175 34 L178 44 L180 39 L182 44 L185 34" fill="none" stroke="#6d6257" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+
+          <!-- Gelombang Panas (aktif saat lampu nyala) -->
+          <g class="heat-waves" stroke="#fbbf24" stroke-width="1.5" fill="none" stroke-linecap="round">
+            <path class="heat-wave-line" d="M145 64 Q140 74 146 84" />
+            <path class="heat-wave-line" d="M180 68 Q175 78 181 88" />
+            <path class="heat-wave-line" d="M215 64 Q220 74 214 84" />
+          </g>
+
+          <!-- Sensor DHT22 (sejajar telur) -->
+          <g transform="translate(22, 86)">
+            <rect x="0" y="0" width="16" height="24" rx="3" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1" />
+            <g fill="#4b5563">
+              <rect x="3" y="4" width="3" height="3" rx="0.5" />
+              <rect x="10" y="4" width="3" height="3" rx="0.5" />
+              <rect x="3" y="10" width="3" height="3" rx="0.5" />
+              <rect x="10" y="10" width="3" height="3" rx="0.5" />
+            </g>
+            <circle class="dht-led" cx="8" cy="19" r="1.8" fill="#34d399" />
+            <text x="8" y="34" text-anchor="middle" fill="#7c7267" font-size="7" font-family="JetBrains Mono, monospace">DHT22</text>
+          </g>
+
+          <!-- 4 Telur di Atas Rak -->
+          <g class="egg-group">
+            <!-- Egg 1 -->
+            <g transform="translate(100, 122)">
+              <g class="egg-item" style="transform-origin: 0px -15px;">
+                <path d="M0 -34 C8 -34 13 -21 13 -11 C13 -3 8 0 0 0 C-8 0 -13 -3 -13 -11 C-13 -21 -8 -34 0 -34 Z" fill="url(#eggGrad)" />
+                <ellipse cx="-4" cy="-21" rx="2.5" ry="5" fill="#ffffff" opacity="0.35" transform="rotate(-14 -4 -21)" />
+                <path class="egg-rim" d="M-9 -25 C-6 -32 6 -32 9 -25" fill="none" stroke="#fde68a" stroke-width="1.5" stroke-linecap="round" />
+              </g>
+            </g>
+            <!-- Egg 2 (punya retakan saat Lockdown) -->
+            <g transform="translate(154, 122)">
+              <g class="egg-item" style="transform-origin: 0px -15px;">
+                <path d="M0 -36 C9 -36 14 -22 14 -12 C14 -3 8 0 0 0 C-8 0 -14 -3 -14 -12 C-14 -22 -9 -36 0 -36 Z" fill="url(#eggGrad)" />
+                <ellipse cx="-4.5" cy="-22" rx="2.6" ry="5.5" fill="#ffffff" opacity="0.38" transform="rotate(-14 -4.5 -22)" />
+                <path class="egg-rim" d="M-10 -26 C-6 -34 6 -34 10 -26" fill="none" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round" />
+                <path class="hatch-crack" d="M-9 -17 L-3 -14 L1 -18 L6 -13 L10 -16" fill="none" stroke="#452b15" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+              </g>
+            </g>
+            <!-- Egg 3 -->
+            <g transform="translate(208, 122)">
+              <g class="egg-item" style="transform-origin: 0px -15px;">
+                <path d="M0 -35 C8.5 -35 13.5 -22 13.5 -11.5 C13.5 -3 8 0 0 0 C-8 0 -13.5 -3 -13.5 -11.5 C-13.5 -22 -8.5 -35 0 -35 Z" fill="url(#eggGrad)" />
+                <ellipse cx="-4" cy="-21" rx="2.5" ry="5" fill="#ffffff" opacity="0.35" transform="rotate(-14 -4 -21)" />
+                <path class="egg-rim" d="M-9.5 -25 C-6 -33 6 -33 9.5 -25" fill="none" stroke="#fde68a" stroke-width="1.5" stroke-linecap="round" />
+                <path class="hatch-crack" d="M-8 -20 L-2 -16 L3 -21 L8 -17" fill="none" stroke="#452b15" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+              </g>
+            </g>
+            <!-- Egg 4 -->
+            <g transform="translate(262, 122)">
+              <g class="egg-item" style="transform-origin: 0px -15px;">
+                <path d="M0 -34 C8 -34 13 -21 13 -11 C13 -3 8 0 0 0 C-8 0 -13 -3 -13 -11 C-13 -21 -8 -34 0 -34 Z" fill="url(#eggGrad)" />
+                <ellipse cx="-4" cy="-21" rx="2.5" ry="5" fill="#ffffff" opacity="0.35" transform="rotate(-14 -4 -21)" />
+                <path class="egg-rim" d="M-9 -25 C-6 -32 6 -32 9 -25" fill="none" stroke="#fde68a" stroke-width="1.5" stroke-linecap="round" />
+              </g>
+            </g>
+          </g>
+
+          <!-- Rak Telur -->
+          <rect x="64" y="122" width="232" height="7" rx="3.5" fill="#3c342c" stroke="#574c41" stroke-width="1" />
+          <line x1="78" y1="129" x2="78" y2="174" stroke="#332c25" stroke-width="2" />
+          <line x1="282" y1="129" x2="282" y2="174" stroke="#332c25" stroke-width="2" />
+
+          <!-- Uap Kelembapan -->
+          <g class="steam-group" fill="#38bdf8">
+            <circle class="steam-dot d1" cx="136" cy="148" r="2.2" />
+            <circle class="steam-dot d2" cx="180" cy="146" r="2.5" />
+            <circle class="steam-dot d3" cx="224" cy="148" r="2.2" />
+          </g>
+
+          <!-- Nampan Air (Bawah) -->
+          <g>
+            <rect x="104" y="152" width="152" height="20" rx="5" fill="#1a1714" stroke="#474038" stroke-width="1.3" />
+            <rect id="waterFill" class="water-fill" x="108" y="159" width="144" height="10" rx="3" fill="#0284c7" opacity="0.85" />
+            <text x="180" y="167" text-anchor="middle" fill="#e0f2fe" font-size="7.5" font-family="JetBrains Mono, monospace" opacity="0.85">NAMPAN AIR</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- Progress Hari Menetas -->
+      <div class="hatch-bar-wrap">
+        <div class="hatch-bar-meta">
+          <span id="phaseLabel">Fase Inkubasi • Putar Telur Aktif</span>
+          <strong id="hatchPct" class="mono">24%</strong>
+        </div>
+        <div class="hatch-track">
+          <div id="dayProgressFill" class="hatch-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KARTU SUHU & KELEMBAPAN -->
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-top">
+          <span class="kicker">Suhu Ruang</span>
+        </div>
+        <div class="metric-big mono">
+          <span id="tempVal">--.-</span><small>°C</small>
+        </div>
+        <div class="meter-rail">
+          <div id="tempMarker" class="meter-pin" style="left: 50%"></div>
+        </div>
+        <span id="tempTag" class="tag ok">Menunggu...</span>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-top">
+          <span class="kicker">Kelembapan</span>
+        </div>
+        <div class="metric-big mono">
+          <span id="humVal">--</span><small>%</small>
+        </div>
+        <div class="meter-rail">
+          <div id="humMarker" class="meter-pin" style="left: 50%"></div>
+        </div>
+        <span id="humTag" class="tag ok">Menunggu...</span>
+      </div>
+    </div>
+
+    <!-- KONTROL PEMANAS & MODE -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Kontrol Pemanas</span>
+        <span id="modeSub" class="chart-meta">Thermostat Lokal Aktif</span>
+      </div>
+
+      <div class="seg-control">
+        <button id="btnAuto" class="active" onclick="setMode('AUTO')">AUTO</button>
+        <button id="btnManual" onclick="setMode('MANUAL')">MANUAL</button>
+      </div>
+
+      <div id="manualPanel" class="manual-drawer">
+        <button id="btnLampToggle" class="power-btn turn-on" onclick="toggleManualLamp()">
+          <span id="lampBtnLabel">Nyalakan Lampu Pijar</span>
+        </button>
+        <div class="safe-note">Pengaman aktif: otomatis kembali ke AUTO setelah 5 menit.</div>
+      </div>
+    </div>
+
+    <!-- JADWAL PUTAR TELUR -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Jadwal Putar Telur (Manual)</span>
+        <span id="turnRatio" class="chart-meta mono">0 / 3 kali</span>
+      </div>
+      <div class="turn-row">
+        <div class="turn-info">
+          <div id="turnCountdown" class="turn-next">
+            Berikutnya: <strong class="mono">--j --m</strong>
+          </div>
+          <div id="turnSlots" class="turn-slots">
+            <span class="slot-dot"></span>
+            <span class="slot-dot"></span>
+            <span class="slot-dot"></span>
+          </div>
+        </div>
+        <div class="turn-actions">
+          <button id="btnTurned" class="btn-turn" onclick="markTurned()">
+            ✓ Sudah Putar
+          </button>
+          <button id="btnResetTurn" class="btn-reset-link" onclick="resetTurn()">Reset harian</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- GRAFIK SUHU -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Grafik Suhu Real-Time</span>
+        <span id="chartRange" class="chart-meta mono">Target 37.5–38.0°C</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="tempChart"></canvas>
+      </div>
+    </div>
+
+    <!-- TARGET SUHU & FASE -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Preset Fase & Target Suhu</span>
+      </div>
+      <div class="phase-grid">
+        <button id="preset1" class="phase-btn active" onclick="setPreset('1-18')">
+          <b>Hari 1–18</b>
+          <small>Inkubasi • 37.5–38.0°C</small>
+        </button>
+        <button id="preset2" class="phase-btn" onclick="setPreset('19-21')">
+          <b>Hari 19–21</b>
+          <small>Lockdown • 37.2–37.5°C</small>
+        </button>
+      </div>
+      <div class="target-row">
+        <div class="field">
+          <label>Min (°C)</label>
+          <input id="minInput" class="mono" type="number" step="0.1" value="37.5" />
+        </div>
+        <div class="field">
+          <label>Max (°C)</label>
+          <input id="maxInput" class="mono" type="number" step="0.1" value="38.0" />
+        </div>
+        <button class="btn-save" onclick="saveTarget()">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Perintah terkirim ke ESP32</div>
+
+  <script>
+    const BROKER_WSS = "wss://broker.emqx.io:8084/mqtt";
+    // 45 detik agar tetap ONLINE saat simulasi Wokwi berjalan lambat (~14%).
+    // Nanti kalau sudah pakai ESP32 fisik, bisa diturunkan jadi 10000.
+    const ONLINE_TIMEOUT_MS = 45000;
+
+    let client = null;
+    let topicId = localStorage.getItem("inkubator_topic") || "inkubator-telur-001";
+    document.getElementById("topicInput").value = topicId;
+    document.getElementById("topicSubtitle").textContent = "ID: " + topicId;
+
+    let state = {
+      temp: 37.7, hum: 58, lamp: false, mode: "AUTO",
+      minT: 37.5, maxT: 38.0, phase: "1-18", day: 5,
+      turnCount: 0, turnTarget: 3, nextTurnSec: 0
+    };
+    let historyTemp = [];
+    let lastMsgTime = 0;
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function toggleSettings() {
+      document.getElementById("settingsDrawer").classList.toggle("open");
+      document.getElementById("btnSettings").classList.toggle("active");
+    }
+
+    function connectMqtt() {
+      if (client) client.end(true);
+      const clientId = "hp-inkubator-" + Math.random().toString(16).slice(2, 8);
+      client = mqtt.connect(BROKER_WSS, { clientId, clean: true, reconnectPeriod: 3000 });
+
+      client.on("connect", () => {
+        client.subscribe(topicId + "/telemetry");
+      });
+
+      client.on("message", (topic, message) => {
+        try {
+          const data = JSON.parse(message.toString());
+          lastMsgTime = Date.now();
+          state = { ...state, ...data };
+          if (typeof data.temp === "number") {
+            historyTemp.push(data.temp);
+            if (historyTemp.length > 36) historyTemp.shift();
+          }
+          renderUI();
+        } catch (e) { console.error(e); }
+      });
+    }
+
+    function sendCmd(obj, feedbackText) {
+      if (!client || !client.connected) {
+        showToast("Belum terhubung ke broker MQTT");
+        return;
+      }
+      client.publish(topicId + "/control", JSON.stringify(obj));
+      if (feedbackText) showToast(feedbackText);
+    }
+
+    function reconnectTopic() {
+      const val = document.getElementById("topicInput").value.trim();
+      if (!val) return;
+      topicId = val;
+      localStorage.setItem("inkubator_topic", topicId);
+      document.getElementById("topicSubtitle").textContent = "ID: " + topicId;
+      historyTemp = [];
+      lastMsgTime = 0;
+      connectMqtt();
+      toggleSettings();
+      showToast("Menghubungkan ke " + topicId);
+    }
+
+    function setMode(mode) {
+      sendCmd({ mode }, mode === "AUTO" ? "Mode AUTO diaktifkan" : "Mode MANUAL diaktifkan");
+    }
+
+    function toggleManualLamp() {
+      const next = !state.lamp;
+      sendCmd({ mode: "MANUAL", lamp: next }, next ? "Menyalakan lampu..." : "Mematikan lampu...");
+    }
+
+    function markTurned() {
+      const chamber = document.getElementById("chamberWrap");
+      chamber.classList.remove("turning");
+      void chamber.offsetWidth;
+      chamber.classList.add("turning");
+      sendCmd({ cmd: "turned" }, "Putaran telur dicatat!");
+    }
+
+    function resetTurn() {
+      sendCmd({ cmd: "resetTurn" }, "Hitungan putar direset ke 0");
+    }
+
+    function setPreset(phase) {
+      sendCmd({ phase }, phase === "1-18" ? "Preset Hari 1–18 aktif" : "Preset Lockdown aktif");
+      if (phase === "1-18") {
+        document.getElementById("minInput").value = 37.5;
+        document.getElementById("maxInput").value = 38.0;
+      } else {
+        document.getElementById("minInput").value = 37.2;
+        document.getElementById("maxInput").value = 37.5;
+      }
+    }
+
+    function saveTarget() {
+      const minT = parseFloat(document.getElementById("minInput").value);
+      const maxT = parseFloat(document.getElementById("maxInput").value);
+      if (isNaN(minT) || isNaN(maxT) || minT >= maxT) {
+        showToast("Suhu Min harus lebih kecil dari Max");
+        return;
+      }
+      sendCmd({ minT, maxT }, `Target disimpan: ${minT}–${maxT}°C`);
+    }
+
+    function editDay() {
+      const d = prompt("Masukkan hari inkubasi saat ini (1 – 21):", state.day);
+      const num = parseInt(d, 10);
+      if (!isNaN(num) && num >= 1 && num <= 21) {
+        sendCmd({ day: num }, `Diubah ke Hari ${num}`);
+      }
+    }
+
+    function formatDuration(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return `${String(h).padStart(2, "0")}j ${String(m).padStart(2, "0")}m`;
+    }
+
+    function clampPct(val, min, max) {
+      return Math.max(5, Math.min(95, ((val - min) / (max - min)) * 100));
+    }
+
+    function renderUI() {
+      // Day & Progress
+      document.getElementById("dayPill").innerHTML = `Hari ${state.day} <span>/ 21</span>`;
+      const pct = Math.min(100, Math.max(5, Math.round((state.day / 21) * 100)));
+      document.getElementById("dayProgressFill").style.width = pct + "%";
+      document.getElementById("hatchPct").textContent = pct + "%";
+      document.getElementById("phaseLabel").textContent =
+        state.phase === "19-21"
+          ? "Fase Lockdown • Menunggu Menetas"
+          : "Fase Inkubasi • Putar Telur Aktif";
+
+      // Chamber SVG Visual State
+      const humMin = state.phase === "19-21" ? 65 : 55;
+      const humMax = state.phase === "19-21" ? 75 : 62;
+      const chamber = document.getElementById("chamberWrap");
+      chamber.classList.toggle("lamp-on", !!state.lamp);
+      chamber.classList.toggle("lockdown", state.phase === "19-21");
+      chamber.classList.toggle("low-hum", state.hum < humMin);
+
+      // Dynamic water level in tray (height 4..13)
+      const waterH = Math.max(4, Math.min(13, Math.round(((state.hum - 30) / 50) * 12)));
+      const wf = document.getElementById("waterFill");
+      wf.setAttribute("height", waterH);
+      wf.setAttribute("y", 169 - waterH);
+
+      // Lamp Badge
+      const badge = document.getElementById("lampBadge");
+      badge.className = state.lamp ? "lamp-pill on" : "lamp-pill";
+      document.getElementById("lampStatusText").textContent = state.lamp ? "PEMANAS NYALA" : "PEMANAS MATI";
+
+      // Suhu
+      document.getElementById("tempVal").textContent = state.temp.toFixed(1);
+      document.getElementById("tempMarker").style.left = clampPct(state.temp, state.minT - 1.5, state.maxT + 1.5) + "%";
+      const tt = document.getElementById("tempTag");
+      if (state.temp < state.minT) {
+        tt.textContent = "Dingin • Memanaskan"; tt.className = "tag cold";
+      } else if (state.temp > state.maxT + 0.3) {
+        tt.textContent = "Overheat!"; tt.className = "tag danger";
+      } else {
+        tt.textContent = "Suhu Ideal"; tt.className = "tag ok";
+      }
+
+      // Kelembapan
+      document.getElementById("humVal").textContent = Math.round(state.hum);
+      document.getElementById("humMarker").style.left = clampPct(state.hum, humMin - 15, humMax + 15) + "%";
+      const ht = document.getElementById("humTag");
+      if (state.hum < humMin) {
+        ht.textContent = "Isi Air Nampan"; ht.className = "tag warn";
+      } else if (state.hum > humMax) {
+        ht.textContent = "Terlalu Lembap"; ht.className = "tag cold";
+      } else {
+        ht.textContent = "Lembap Ideal"; ht.className = "tag ok";
+      }
+
+      // Mode & Manual Controls
+      document.getElementById("btnAuto").className = state.mode === "AUTO" ? "active" : "";
+      document.getElementById("btnManual").className = state.mode === "MANUAL" ? "active" : "";
+      document.getElementById("modeSub").textContent =
+        state.mode === "AUTO" ? "Thermostat Lokal Aktif" : "Kendali Penuh dari HP";
+      document.getElementById("manualPanel").className =
+        state.mode === "MANUAL" ? "manual-drawer show" : "manual-drawer";
+
+      const btnLamp = document.getElementById("btnLampToggle");
+      btnLamp.className = state.lamp ? "power-btn turn-off" : "power-btn turn-on";
+      document.getElementById("lampBtnLabel").textContent =
+        state.lamp ? "Matikan Lampu Pijar" : "Nyalakan Lampu Pijar";
+
+      // Turn Egg Card
+      const btnTurn = document.getElementById("btnTurned");
+      if (state.phase === "19-21") {
+        document.getElementById("turnCountdown").innerHTML = `<strong style="color:#fbbf24">Lockdown:</strong> Jangan putar telur`;
+        btnTurn.disabled = true;
+      } else {
+        document.getElementById("turnCountdown").innerHTML =
+          `Berikutnya: <strong class="mono">${formatDuration(state.nextTurnSec)}</strong>`;
+        btnTurn.disabled = false;
+      }
+      document.getElementById("turnRatio").textContent = `${state.turnCount} / ${state.turnTarget} kali`;
+
+      const slotsWrap = document.getElementById("turnSlots");
+      const target = Math.max(3, state.turnTarget || 3);
+      slotsWrap.innerHTML = "";
+      for (let i = 0; i < target; i++) {
+        const dot = document.createElement("span");
+        dot.className = i < state.turnCount ? "slot-dot done" : "slot-dot";
+        slotsWrap.appendChild(dot);
+      }
+
+      // Preset & Input
+      document.getElementById("preset1").className = state.phase === "1-18" ? "phase-btn active" : "phase-btn";
+      document.getElementById("preset2").className = state.phase === "19-21" ? "phase-btn active" : "phase-btn";
+      document.getElementById("chartRange").textContent = `Target ${state.minT.toFixed(1)}–${state.maxT.toFixed(1)}°C`;
+
+      if (document.activeElement.id !== "minInput") document.getElementById("minInput").value = state.minT;
+      if (document.activeElement.id !== "maxInput") document.getElementById("maxInput").value = state.maxT;
+
+      drawChart();
+    }
+
+    function drawChart() {
+      const canvas = document.getElementById("tempChart");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const w = rect.width;
+      const h = rect.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const data = historyTemp.length ? historyTemp : [state.temp];
+      const minY = Math.min(state.minT - 1.0, ...data, 36.2);
+      const maxY = Math.max(state.maxT + 1.0, ...data, 39.0);
+      const padL = 36, padR = 10, padT = 12, padB = 14;
+      const mapY = (v) => h - padB - ((v - minY) / (maxY - minY || 1)) * (h - padT - padB);
+
+      // Area target ideal
+      const yTop = mapY(state.maxT);
+      const yBot = mapY(state.minT);
+      ctx.fillStyle = "rgba(52, 211, 153, 0.10)";
+      ctx.fillRect(padL, yTop, w - padL - padR, Math.max(2, yBot - yTop));
+
+      // Garis batas Min & Max
+      ctx.strokeStyle = "rgba(154, 143, 130, 0.35)";
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      [state.maxT, state.minT].forEach((val) => {
+        const y = mapY(val);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#9a8f82";
+        ctx.font = "10px 'JetBrains Mono', monospace";
+        ctx.fillText(val.toFixed(1), 2, y + 3.5);
+      });
+      ctx.setLineDash([]);
+
+      if (data.length === 1) {
+        const x = padL + (w - padL - padR) * 0.5;
+        const y = mapY(data[0]);
+        ctx.fillStyle = "#f59e0b";
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+
+      const pts = data.map((v, i) => ({
+        x: padL + (i / (data.length - 1)) * (w - padL - padR),
+        y: mapY(v)
+      }));
+
+      // Area gradient di bawah garis
+      const areaGrad = ctx.createLinearGradient(0, padT, 0, h - padB);
+      areaGrad.addColorStop(0, "rgba(245, 158, 11, 0.30)");
+      areaGrad.addColorStop(1, "rgba(245, 158, 11, 0.0)");
+
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, h - padB);
+      ctx.lineTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        const xc = (pts[i - 1].x + pts[i].x) / 2;
+        const yc = (pts[i - 1].y + pts[i].y) / 2;
+        ctx.quadraticCurveTo(pts[i - 1].x, pts[i - 1].y, xc, yc);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x, last.y);
+      ctx.lineTo(last.x, h - padB);
+      ctx.closePath();
+      ctx.fillStyle = areaGrad;
+      ctx.fill();
+
+      // Garis kurva utama
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        const xc = (pts[i - 1].x + pts[i].x) / 2;
+        const yc = (pts[i - 1].y + pts[i].y) / 2;
+        ctx.quadraticCurveTo(pts[i - 1].x, pts[i - 1].y, xc, yc);
+      }
+      ctx.lineTo(last.x, last.y);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Titik aktif terakhir
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = "#fde68a";
+      ctx.fill();
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    setInterval(() => {
+      const online = lastMsgTime > 0 && (Date.now() - lastMsgTime) < ONLINE_TIMEOUT_MS;
+      const pill = document.getElementById("statusPill");
+      pill.className = online ? "status-chip online" : "status-chip";
+      document.getElementById("statusText").textContent = online ? "ONLINE" : "OFFLINE";
+    }, 1000);
+
+    window.addEventListener("resize", drawChart);
+    renderUI();
+    connectMqtt();
+  </script>
+</body>
+</html>

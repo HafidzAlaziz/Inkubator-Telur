@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Inkubator Telur IoT</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --card: #ffffff;
+      --ink: #1e242b;
+      --muted: #6b7280;
+      --line: #e5e0d5;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --cold: #1d4ed8;
+      --cold-bg: #dbeafe;
+      --accent: #d97706;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      padding: 14px 12px 32px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 2px 6px rgba(30, 36, 43, 0.04);
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 14px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--danger-bg);
+      color: var(--danger);
+    }
+    .status-pill.online { background: var(--ok-bg); color: var(--ok); }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: currentColor;
+    }
+    .title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+    .day-btn {
+      font-size: 12px;
+      font-weight: 700;
+      background: #f3efe6;
+      border: 1px solid var(--line);
+      color: var(--ink);
+      padding: 5px 10px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    /* Topic bar */
+    .topic-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .topic-row input {
+      flex: 1;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 12px;
+      font-family: ui-monospace, monospace;
+      background: #faf8f4;
+    }
+    .btn-sm {
+      border: 1px solid var(--line);
+      background: var(--ink);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    /* Metric Grid */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .metric-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .metric-val {
+      font-size: 28px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+      margin-bottom: 10px;
+    }
+    .metric-val span { font-size: 15px; font-weight: 600; color: var(--muted); }
+
+    /* Gauge bar [===●===] */
+    .gauge-track {
+      position: relative;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #93c5fd 0%, #86efac 35%, #86efac 65%, #fca5a5 100%);
+      margin-bottom: 8px;
+    }
+    .gauge-pin {
+      position: absolute;
+      top: 50%;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--ink);
+      border: 2px solid #fff;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+      transition: left 0.35s ease;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.cold { background: var(--cold-bg); color: var(--cold); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.danger { background: var(--danger-bg); color: var(--danger); }
+
+    /* Section header */
+    .sec-title {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 10px;
+      text-transform: uppercase;
+    }
+
+    /* Lamp & Mode */
+    .lamp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .lamp-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      background: #f3f4f6;
+      color: #4b5563;
+    }
+    .lamp-state.on {
+      background: #fef3c7;
+      color: #b45309;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.35);
+    }
+    .bulb-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #9ca3af;
+    }
+    .lamp-state.on .bulb-dot { background: #f59e0b; }
+
+    .seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #f3efe6;
+      padding: 4px;
+      border-radius: 12px;
+    }
+    .seg button {
+      border: none;
+      background: transparent;
+      padding: 9px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .seg button.active {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+
+    .manual-box {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--line);
+      display: none;
+    }
+    .manual-box.show { display: block; }
+    .btn-full {
+      width: 100%;
+      border: none;
+      padding: 11px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      background: var(--ink);
+      color: #fff;
+    }
+    .btn-full.lamp-is-on { background: #dc2626; }
+    .btn-full.lamp-is-off { background: #d97706; }
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 6px;
+      text-align: center;
+    }
+
+    /* Turn Egg Card */
+    .turn-countdown {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .turn-countdown strong { font-variant-numeric: tabular-nums; color: var(--ink); }
+    .turn-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .turn-count { font-size: 13px; color: var(--muted); font-weight: 600; }
+    .turn-count b { color: var(--ink); font-size: 15px; }
+    .btn-check {
+      border: none;
+      background: var(--ok);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 9px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .btn-check:disabled { background: #cbd5e1; cursor: not-allowed; }
+
+    /* Chart */
+    canvas {
+      width: 100%;
+      height: 120px;
+      display: block;
+    }
+
+    /* Target & Preset */
+    .preset-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .preset-btn {
+      border: 1px solid var(--line);
+      background: #faf8f4;
+      padding: 9px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .preset-btn.active {
+      border-color: var(--accent);
+      background: #fef3c7;
+      color: #92400e;
+    }
+    .input-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 8px;
+      align-items: end;
+    }
+    .field label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .field input {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      background: #faf8f4;
+    }
+    .btn-save {
+      height: 39px;
+      padding: 0 16px;
+      border: none;
+      border-radius: 10px;
+      background: var(--ink);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- HEADER -->
+    <div class="card topbar">
+      <div id="statusPill" class="status-pill">
+        <span class="dot"></span>
+        <span id="statusText">OFFLINE</span>
+      </div>
+      <div class="title">Inkubator Telur</div>
+      <button id="dayBtn" class="day-btn" onclick="editDay()">Hari 5</button>
+    </div>
+
+    <!-- KONEKSI TOPIC ID -->
+    <div class="card topic-row">
+      <span>ID Alat:</span>
+      <input id="topicInput" type="text" value="inkubator-telur-001" />
+      <button class="btn-sm" onclick="reconnectTopic()">Hubungkan</button>
+    </div>
+
+    <!-- SUHU & KELEMBAPAN -->
+    <div class="grid-2">
+      <div class="card">
+        <div class="metric-label">SUHU SAAT INI</div>
+        <div class="metric-val"><span id="tempVal" style="font-size:28px;color:var(--ink)">--.-</span> <span>°C</span></div>
+        <div class="gauge-track"><div id="tempPin" class="gauge-pin" style="left:50%"></div></div>
+        <span id="tempBadge" class="badge ok">Menunggu...</span>
+      </div>
+      <div class="card">
+        <div class="metric-label">KELEMBAPAN</div>
+        <div class="metric-val"><span id="humVal" style="font-size:28px;color:var(--ink)">--</span> <span>%</span></div>
+        <div class="gauge-track"><div id="humPin" class="gauge-pin" style="left:50%"></div></div>
+        <span id="humBadge" class="badge ok">Menunggu...</span>
+      </div>
+    </div>
+
+    <!-- PEMANAS & MODE -->
+    <div class="card">
+      <div class="sec-title">Pemanas & Mode</div>
+      <div class="lamp-row">
+        <span>Lampu Pijar</span>
+        <div id="lampState" class="lamp-state">
+          <span class="bulb-dot"></span>
+          <span id="lampText">MATI</span>
+        </div>
+      </div>
+      <div class="seg">
+        <button id="btnAuto" class="active" onclick="setMode('AUTO')">AUTO</button>
+        <button id="btnManual" onclick="setMode('MANUAL')">MANUAL</button>
+      </div>
+      <div id="manualBox" class="manual-box">
+        <button id="btnLampToggle" class="btn-full lamp-is-off" onclick="toggleManualLamp()">
+          Nyalakan Lampu Pijar
+        </button>
+        <div class="hint">Pengaman aktif: otomatis kembali ke AUTO setelah 5 menit.</div>
+      </div>
+    </div>
+
+    <!-- JADWAL PUTAR TELUR -->
+    <div class="card">
+      <div class="sec-title">Jadwal Putar Telur (Manual)</div>
+      <div id="turnTimer" class="turn-countdown">
+        Putaran berikutnya: <strong>-- jam -- menit</strong>
+      </div>
+      <div class="turn-footer">
+        <div class="turn-count">Hari ini: <b id="turnCount">0 / 3</b> kali</div>
+        <button id="btnTurned" class="btn-check" onclick="markTurned()">✓ Sudah Putar</button>
+      </div>
+    </div>
+
+    <!-- GRAFIK SUHU -->
+    <div class="card">
+      <div class="sec-title">Grafik Suhu (Real-Time)</div>
+      <canvas id="tempChart" width="380" height="120"></canvas>
+    </div>
+
+    <!-- TARGET SUHU & FASE -->
+    <div class="card">
+      <div class="sec-title">Target Suhu & Fase</div>
+      <div class="preset-row">
+        <button id="preset1" class="preset-btn active" onclick="setPreset('1-18')">Hari 1–18 (Inkubasi)</button>
+        <button id="preset2" class="preset-btn" onclick="setPreset('19-21')">Hari 19–21 (Menetas)</button>
+      </div>
+      <div class="input-row">
+        <div class="field">
+          <label>Min (°C)</label>
+          <input id="minInput" type="number" step="0.1" value="37.5" />
+        </div>
+        <div class="field">
+          <label>Max (°C)</label>
+          <input id="maxInput" type="number" step="0.1" value="38.0" />
+        </div>
+        <button class="btn-save" onclick="saveTarget()">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const BROKER_WSS = "wss://broker.emqx.io:8084/mqtt";
+    let client = null;
+    let topicId = localStorage.getItem("inkubator_topic") || "inkubator-telur-001";
+    document.getElementById("topicInput").value = topicId;
+
+    let state = {
+      temp: 37.7, hum: 58, lamp: false, mode: "AUTO",
+      minT: 37.5, maxT: 38.0, phase: "1-18", day: 5,
+      turnCount: 0, turnTarget: 3, nextTurnSec: 0
+    };
+    let historyTemp = [];
+    let lastMsgTime = 0;
+
+    function connectMqtt() {
+      if (client) client.end(true);
+      const clientId = "hp-inkubator-" + Math.random().toString(16).slice(2, 8);
+      client = mqtt.connect(BROKER_WSS, { clientId, clean: true, reconnectPeriod: 3000 });
+
+      client.on("connect", () => {
+        client.subscribe(topicId + "/telemetry");
+      });
+
+      client.on("message", (topic, message) => {
+        try {
+          const data = JSON.parse(message.toString());
+          lastMsgTime = Date.now();
+          state = { ...state, ...data };
+          if (typeof data.temp === "number") {
+            historyTemp.push(data.temp);
+            if (historyTemp.length > 40) historyTemp.shift();
+          }
+          renderUI();
+        } catch (e) { console.error(e); }
+      });
+    }
+
+    function sendCmd(obj) {
+      if (!client || !client.connected) {
+        alert("Belum terhubung ke broker MQTT.");
+        return;
+      }
+      client.publish(topicId + "/control", JSON.stringify(obj));
+    }
+
+    function reconnectTopic() {
+      const val = document.getElementById("topicInput").value.trim();
+      if (!val) return;
+      topicId = val;
+      localStorage.setItem("inkubator_topic", topicId);
+      historyTemp = [];
+      lastMsgTime = 0;
+      connectMqtt();
+    }
+
+    function setMode(mode) { sendCmd({ mode }); }
+    function toggleManualLamp() { sendCmd({ mode: "MANUAL", lamp: !state.lamp }); }
+    function markTurned() { sendCmd({ cmd: "turned" }); }
+
+    function setPreset(phase) {
+      sendCmd({ phase });
+      if (phase === "1-18") {
+        document.getElementById("minInput").value = 37.5;
+        document.getElementById("maxInput").value = 38.0;
+      } else {
+        document.getElementById("minInput").value = 37.2;
+        document.getElementById("maxInput").value = 37.5;
+      }
+    }
+
+    function saveTarget() {
+      const minT = parseFloat(document.getElementById("minInput").value);
+      const maxT = parseFloat(document.getElementById("maxInput").value);
+      if (isNaN(minT) || isNaN(maxT) || minT >= maxT) {
+        alert("Nilai suhu Min harus lebih kecil dari Max.");
+        return;
+      }
+      sendCmd({ minT, maxT });
+    }
+
+    function editDay() {
+      const d = prompt("Masukkan hari inkubasi saat ini (1 - 21):", state.day);
+      const num = parseInt(d, 10);
+      if (!isNaN(num) && num >= 1 && num <= 21) sendCmd({ day: num });
+    }
+
+    function formatDuration(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return `${String(h).padStart(2, "0")} jam ${String(m).padStart(2, "0")} menit`;
+    }
+
+    function clampPct(val, min, max) {
+      return Math.max(4, Math.min(96, ((val - min) / (max - min)) * 100));
+    }
+
+    function renderUI() {
+      document.getElementById("dayBtn").textContent = `Hari ${state.day}`;
+
+      // Suhu
+      document.getElementById("tempVal").textContent = state.temp.toFixed(1);
+      document.getElementById("tempPin").style.left = clampPct(state.temp, state.minT - 1.5, state.maxT + 1.5) + "%";
+      const tb = document.getElementById("tempBadge");
+      if (state.temp < state.minT) {
+        tb.textContent = "Dingin • Memanaskan"; tb.className = "badge cold";
+      } else if (state.temp > state.maxT + 0.3) {
+        tb.textContent = "Terlalu Panas!"; tb.className = "badge danger";
+      } else {
+        tb.textContent = "Ideal"; tb.className = "badge ok";
+      }
+
+      // Kelembapan
+      const humMin = state.phase === "19-21" ? 65 : 55;
+      const humMax = state.phase === "19-21" ? 75 : 62;
+      document.getElementById("humVal").textContent = Math.round(state.hum);
+      document.getElementById("humPin").style.left = clampPct(state.hum, humMin - 15, humMax + 15) + "%";
+      const hb = document.getElementById("humBadge");
+      if (state.hum < humMin) {
+        hb.textContent = "Isi Air Nampan"; hb.className = "badge warn";
+      } else if (state.hum > humMax) {
+        hb.textContent = "Terlalu Lembap"; hb.className = "badge cold";
+      } else {
+        hb.textContent = "Ideal"; hb.className = "badge ok";
+      }
+
+      // Lampu & Mode
+      const ls = document.getElementById("lampState");
+      ls.className = state.lamp ? "lamp-state on" : "lamp-state";
+      document.getElementById("lampText").textContent = state.lamp ? "MENYALA" : "MATI";
+
+      document.getElementById("btnAuto").className = state.mode === "AUTO" ? "active" : "";
+      document.getElementById("btnManual").className = state.mode === "MANUAL" ? "active" : "";
+      document.getElementById("manualBox").className = state.mode === "MANUAL" ? "manual-box show" : "manual-box";
+
+      const btnT = document.getElementById("btnLampToggle");
+      btnT.className = state.lamp ? "btn-full lamp-is-on" : "btn-full lamp-is-off";
+      btnT.textContent = state.lamp ? "Matikan Lampu Pijar" : "Nyalakan Lampu Pijar";
+
+      // Jadwal Putar Telur
+      const btnTurn = document.getElementById("btnTurned");
+      if (state.phase === "19-21") {
+        document.getElementById("turnTimer").innerHTML = "<strong>Fase Lockdown:</strong> Jangan putar telur";
+        btnTurn.disabled = true;
+      } else {
+        document.getElementById("turnTimer").innerHTML = `Putaran berikutnya: <strong>${formatDuration(state.nextTurnSec)}</strong>`;
+        btnTurn.disabled = false;
+      }
+      document.getElementById("turnCount").textContent = `${state.turnCount} / ${state.turnTarget}`;
+
+      // Preset & Input
+      document.getElementById("preset1").className = state.phase === "1-18" ? "preset-btn active" : "preset-btn";
+      document.getElementById("preset2").className = state.phase === "19-21" ? "preset-btn active" : "preset-btn";
+      if (document.activeElement.id !== "minInput") document.getElementById("minInput").value = state.minT;
+      if (document.activeElement.id !== "maxInput") document.getElementById("maxInput").value = state.maxT;
+
+      drawChart();
+    }
+
+    function drawChart() {
+      const c = document.getElementById("tempChart");
+      const ctx = c.getContext("2d");
+      const w = c.width, h = c.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const minY = Math.min(state.minT - 1.0, ...historyTemp, 36.0);
+      const maxY = Math.max(state.maxT + 1.0, ...historyTemp, 39.0);
+      const mapY = (v) => h - 14 - ((v - minY) / (maxY - minY || 1)) * (h - 28);
+
+      // Area target ideal (hijau tipis)
+      const yTop = mapY(state.maxT);
+      const yBot = mapY(state.minT);
+      ctx.fillStyle = "rgba(21, 128, 61, 0.10)";
+      ctx.fillRect(36, yTop, w - 42, Math.max(2, yBot - yTop));
+
+      // Garis batas Min & Max
+      ctx.strokeStyle = "#94a3b8";
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      [state.maxT, state.minT].forEach((val) => {
+        const y = mapY(val);
+        ctx.beginPath(); ctx.moveTo(36, y); ctx.lineTo(w - 6, y); ctx.stroke();
+        ctx.fillStyle = "#64748b";
+        ctx.font = "10px ui-monospace, monospace";
+        ctx.fillText(val.toFixed(1), 2, y + 3);
+      });
+      ctx.setLineDash([]);
+
+      // Garis suhu real-time
+      if (historyTemp.length > 1) {
+        ctx.strokeStyle = "#d97706";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        historyTemp.forEach((v, i) => {
+          const x = 38 + (i / Math.max(1, historyTemp.length - 1)) * (w - 48);
+          const y = mapY(v);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+    }
+
+    // Cek status ONLINE / OFFLINE tiap detik
+    setInterval(() => {
+      const online = (Date.now() - lastMsgTime) < 8000;
+      const pill = document.getElementById("statusPill");
+      pill.className = online ? "status-pill online" : "status-pill";
+      document.getElementById("statusText").textContent = online ? "ONLINE" : "OFFLINE";
+    }, 1000);
+
+    connectMqtt();
+  </script>
+</body>
+</html>

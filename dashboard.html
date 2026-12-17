@@ -1,0 +1,1752 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Inkubator Telur IoT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f0e0d;
+      --chassis: #181614;
+      --surface: #211e1b;
+      --surface-hi: #2a2622;
+      --border: #322c26;
+      --text: #f5efe6;
+      --muted: #9a8f82;
+      --amber: #f59e0b;
+      --ok: #34d399;
+      --ok-dim: rgba(52, 211, 153, 0.14);
+      --cold: #38bdf8;
+      --cold-dim: rgba(56, 189, 248, 0.14);
+      --danger: #fb7185;
+      --danger-dim: rgba(251, 113, 133, 0.16);
+      --warn-dim: rgba(245, 158, 11, 0.16);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 50% -10%, rgba(245, 158, 11, 0.09), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 16px 14px 44px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+
+    .app {
+      width: 100%;
+      max-width: 430px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* TOP BAR */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      background: var(--danger-dim);
+      color: var(--danger);
+      border: 1px solid rgba(251, 113, 133, 0.25);
+      transition: all 0.3s ease;
+    }
+    .status-chip.online {
+      background: var(--ok-dim);
+      color: var(--ok);
+      border-color: rgba(52, 211, 153, 0.28);
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+    .status-chip.online .status-dot { animation: breathe 2s infinite ease-in-out; }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .day-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .day-pill:hover { border-color: var(--amber); background: var(--surface-hi); }
+    .day-pill span { color: var(--muted); font-weight: 500; }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .icon-btn:hover, .icon-btn.active {
+      color: var(--text);
+      border-color: var(--amber);
+      background: var(--surface-hi);
+    }
+
+    /* SETTINGS DRAWER */
+    .drawer {
+      display: none;
+      background: var(--chassis);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 13px;
+      gap: 10px;
+    }
+    .drawer.open { display: flex; flex-direction: column; }
+    .drawer-label {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+    .drawer-row { display: flex; gap: 8px; }
+    .drawer-row input, .drawer-row select {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    .drawer-row input:focus, .drawer-row select:focus { border-color: var(--amber); }
+    .btn-connect {
+      background: var(--amber);
+      color: #16120c;
+      border: none;
+      border-radius: 10px;
+      padding: 0 14px;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    /* PANEL */
+    .panel {
+      background: var(--chassis);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 16px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    }
+
+    /* HERO CHAMBER */
+    .chamber-panel { padding: 12px 12px 14px; position: relative; overflow: hidden; }
+    .chamber-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2px 4px 10px;
+    }
+    .chamber-title { font-size: 15px; font-weight: 700; }
+    .chamber-sub { font-size: 11px; color: var(--muted); }
+
+    .chamber-svg-box {
+      position: relative;
+      border-radius: 14px;
+      background: #12100e;
+      border: 1px solid #2a241f;
+      overflow: hidden;
+    }
+    .chamber-svg-box svg { width: 100%; height: auto; display: block; }
+
+    .bulb-halo, .heat-waves, .egg-rim { opacity: 0; transition: opacity 0.45s ease; }
+    .bulb-glass { transition: fill 0.35s ease; }
+    .bulb-filament { transition: stroke 0.35s ease; }
+    .chamber-svg-box.lamp-on .bulb-halo { opacity: 1; animation: glowPulse 2.4s infinite ease-in-out; }
+    .chamber-svg-box.lamp-on .heat-waves { opacity: 0.75; }
+    .chamber-svg-box.lamp-on .egg-rim { opacity: 0.65; }
+    .chamber-svg-box.lamp-on .bulb-glass { fill: #fde68a; }
+    .chamber-svg-box.lamp-on .bulb-filament { stroke: #fffbeb; }
+    .heat-wave-line { stroke-dasharray: 4 5; animation: heatDrift 1.8s linear infinite; }
+    .chamber-svg-box.turning .egg-item { animation: eggRock 0.85s ease-in-out; }
+    .hatch-crack { opacity: 0; transition: opacity 0.4s ease; }
+    .chamber-svg-box.lockdown .hatch-crack { opacity: 0.85; }
+    .steam-dot { animation: steamRise 3s infinite ease-out; opacity: 0; }
+    .steam-dot.d2 { animation-delay: 0.9s; }
+    .steam-dot.d3 { animation-delay: 1.8s; }
+    .chamber-svg-box.low-hum .steam-group { opacity: 0.15; }
+    .water-fill { transition: y 0.5s ease, height 0.5s ease, fill 0.4s ease; }
+    .chamber-svg-box.low-hum .water-fill { fill: #d97706; }
+    .dht-led { animation: blinkSlow 2.2s infinite; }
+
+    .hatch-bar-wrap { margin-top: 12px; padding: 0 2px; }
+    .hatch-bar-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .hatch-bar-meta strong { color: var(--text); }
+    .hatch-track { height: 6px; background: #27221d; border-radius: 999px; overflow: hidden; }
+    .hatch-fill {
+      height: 100%;
+      width: 24%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #d97706, #fbbf24);
+      transition: width 0.5s ease;
+    }
+
+    /* METRICS GRID */
+    .metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .metric-card {
+      background: var(--chassis);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .metric-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 6px;
+    }
+    .kicker {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .delta-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .delta-pill.up { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .delta-pill.down { background: var(--cold-dim); color: var(--cold); }
+
+    .metric-big {
+      font-size: 31px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: baseline;
+      gap: 3px;
+    }
+    .metric-big small { font-size: 14px; color: var(--muted); font-weight: 500; }
+    .meter-rail {
+      position: relative;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8 0%, #34d399 34%, #34d399 66%, #fb7185 100%);
+      margin-bottom: 10px;
+    }
+    .meter-pin {
+      position: absolute;
+      top: 50%;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--text);
+      border: 2.5px solid var(--chassis);
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.25), 0 2px 6px rgba(0,0,0,0.6);
+      transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 7px;
+    }
+    .tag.ok { background: var(--ok-dim); color: var(--ok); }
+    .tag.cold { background: var(--cold-dim); color: var(--cold); }
+    .tag.warn { background: var(--warn-dim); color: var(--amber); }
+    .tag.danger { background: var(--danger-dim); color: var(--danger); }
+
+    /* PANEL HEAD */
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 11px;
+      gap: 8px;
+    }
+    .lamp-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      transition: all 0.3s ease;
+    }
+    .lamp-pill.on {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.45);
+      box-shadow: 0 0 16px rgba(245, 158, 11, 0.22);
+    }
+    .lamp-led { width: 8px; height: 8px; border-radius: 50%; background: #575049; }
+    .lamp-pill.on .lamp-led { background: #fbbf24; box-shadow: 0 0 10px #f59e0b; }
+
+    /* SEGMENTED CONTROL */
+    .seg-control {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #12100e;
+      padding: 4px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+    }
+    .seg-control button {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 10px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .seg-control button.active {
+      background: var(--surface-hi);
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+    }
+
+    .manual-drawer {
+      display: none;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border);
+    }
+    .manual-drawer.show { display: block; }
+    .power-btn {
+      width: 100%;
+      border: 1px solid transparent;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .power-btn.turn-on {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #161109;
+    }
+    .power-btn.turn-off {
+      background: rgba(251, 113, 133, 0.16);
+      color: #fda4af;
+      border-color: rgba(251, 113, 133, 0.4);
+    }
+    .safe-note { font-size: 11px; color: var(--muted); text-align: center; margin-top: 8px; }
+
+    /* TURN EGG */
+    .turn-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .turn-info { flex: 1; }
+    .turn-next { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+    .turn-next strong { color: var(--text); font-size: 14px; }
+    .turn-slots { display: flex; align-items: center; gap: 6px; }
+    .slot-dot { width: 24px; height: 7px; border-radius: 999px; background: #2b2621; transition: 0.3s; }
+    .slot-dot.done { background: var(--ok); box-shadow: 0 0 8px rgba(52, 211, 153, 0.35); }
+    .turn-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+    .btn-turn {
+      border: none;
+      background: var(--ok);
+      color: #08231a;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 10px 14px;
+      border-radius: 11px;
+      cursor: pointer;
+    }
+    .btn-turn:disabled { background: #2c2824; color: #6b635a; cursor: not-allowed; }
+    .btn-reset-link {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+
+    /* MONITORING & REPORT CHART */
+    .range-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: #12100e;
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .range-tabs button {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 7px 4px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .range-tabs button.active {
+      background: var(--surface-hi);
+      color: #fcd34d;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+    }
+
+    .inspect-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      background: #12100e;
+      border: 1px solid #26211c;
+      border-radius: 10px;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+      min-height: 29px;
+    }
+    .inspect-bar strong { color: var(--text); }
+    .inspect-bar .dead-txt { color: var(--danger); font-weight: 700; }
+
+    .chart-wrap {
+      width: 100%;
+      height: 168px;
+      position: relative;
+      touch-action: none;
+    }
+    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+    .chart-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 8px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+    .leg-swatch { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+    .leg-box { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+    /* REPORT SUMMARY GRID */
+    .report-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .rep-box {
+      background: #13110f;
+      border: 1px solid #27221d;
+      border-radius: 12px;
+      padding: 9px 10px;
+    }
+    .rep-label {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .rep-val {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .rep-sub {
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .rep-val.ok { color: var(--ok); }
+    .rep-val.danger { color: var(--danger); }
+    .rep-val.warn { color: #fbbf24; }
+
+    /* INCIDENT / EVENT LOG */
+    .log-head-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .btn-mini {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 5px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .btn-mini:hover { border-color: var(--amber); }
+    .btn-mini.ghost { color: var(--muted); }
+
+    .event-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 185px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .event-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      background: #13110f;
+      border: 1px solid #26211c;
+      border-radius: 11px;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    .ev-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-top: 4px;
+      flex-shrink: 0;
+    }
+    .ev-dot.offline { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+    .ev-dot.online { background: var(--ok); }
+    .ev-dot.overheat { background: #fb923c; }
+    .ev-dot.cold { background: var(--cold); }
+    .ev-body { flex: 1; min-width: 0; }
+    .ev-top { display: flex; justify-content: space-between; gap: 6px; }
+    .ev-title { font-weight: 700; font-size: 12px; }
+    .ev-time { font-size: 10.5px; color: var(--muted); flex-shrink: 0; }
+    .ev-detail { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .empty-log {
+      text-align: center;
+      padding: 16px 8px;
+      font-size: 12px;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+    }
+
+    /* TARGET & PHASE */
+    .chart-meta { font-size: 11px; color: var(--muted); }
+    .phase-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .phase-btn {
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .phase-btn b { display: block; font-size: 12px; color: var(--text); margin-bottom: 2px; }
+    .phase-btn small { font-size: 10px; }
+    .phase-btn.active { border-color: var(--amber); background: rgba(245, 158, 11, 0.12); }
+    .phase-btn.active b { color: #fcd34d; }
+
+    .target-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+    .field label {
+      display: block;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field input {
+      width: 100%;
+      padding: 10px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: #12100e;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      outline: none;
+    }
+    .field input:focus { border-color: var(--amber); }
+    .btn-save {
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 11px;
+      border: none;
+      background: var(--text);
+      color: #141210;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* TOAST */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translate(-50%, 80px);
+      background: #2b2621;
+      border: 1px solid var(--amber);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 9px 16px;
+      border-radius: 999px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      z-index: 50;
+    }
+    .toast.show { transform: translate(-50%, 0); }
+
+    @keyframes breathe { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
+    @keyframes glowPulse { 0%, 100% { opacity: 0.95; } 50% { opacity: 0.65; } }
+    @keyframes heatDrift { from { stroke-dashoffset: 18; } to { stroke-dashoffset: 0; } }
+    @keyframes eggRock { 0% { transform: rotate(0deg); } 25% { transform: rotate(-16deg); } 65% { transform: rotate(16deg); } 100% { transform: rotate(0deg); } }
+    @keyframes steamRise { 0% { transform: translateY(0); opacity: 0; } 30% { opacity: 0.65; } 100% { transform: translateY(-22px); opacity: 0; } }
+    @keyframes blinkSlow { 0%, 85%, 100% { opacity: 0.25; } 92% { opacity: 1; } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- TOP BAR -->
+    <div class="topbar">
+      <div id="statusPill" class="status-chip">
+        <span class="status-dot"></span>
+        <span id="statusText">OFFLINE</span>
+      </div>
+      <div class="top-actions">
+        <button id="dayPill" class="day-pill" onclick="editDay()">Hari 5 <span>/ 21</span></button>
+        <button id="btnSettings" class="icon-btn" onclick="toggleSettings()" title="Pengaturan Koneksi & Deteksi Mati">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- DRAWER PENGATURAN -->
+    <div id="settingsDrawer" class="drawer">
+      <div class="drawer-label">ID Perangkat MQTT (samakan dengan TOPIC_ID ESP32)</div>
+      <div class="drawer-row">
+        <input id="topicInput" class="mono" type="text" value="inkubator-telur-001" />
+        <button class="btn-connect" onclick="reconnectTopic()">Hubungkan</button>
+      </div>
+      <div class="drawer-label" style="margin-top:4px;">Batas Deteksi Alat Mati / Offline</div>
+      <div class="drawer-row">
+        <select id="timeoutSelect" onchange="updateTimeoutSetting()">
+          <option value="35000">Mode Wokwi (35 detik tanpa sinyal = MATI)</option>
+          <option value="15000">Mode Cepat (15 detik tanpa sinyal = MATI)</option>
+          <option value="8000">Mode ESP32 Asli (8 detik tanpa sinyal = MATI)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- VISUALISASI LIVE CHAMBER -->
+    <div class="panel chamber-panel">
+      <div class="chamber-header">
+        <div>
+          <div class="chamber-title">Inkubator Telur IoT</div>
+          <div id="topicSubtitle" class="chamber-sub mono">ID: inkubator-telur-001</div>
+        </div>
+        <div id="lampBadge" class="lamp-pill">
+          <span class="lamp-led"></span>
+          <span id="lampStatusText">PEMANAS MATI</span>
+        </div>
+      </div>
+
+      <div id="chamberWrap" class="chamber-svg-box">
+        <svg viewBox="0 0 360 185" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="lampGlow" cx="50%" cy="24%" r="65%">
+              <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.48" />
+              <stop offset="50%" stop-color="#f59e0b" stop-opacity="0.14" />
+              <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="eggGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#f8ebd8" />
+              <stop offset="60%" stop-color="#e7cba9" />
+              <stop offset="100%" stop-color="#b89066" />
+            </linearGradient>
+            <linearGradient id="foilGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#3a3530" />
+              <stop offset="50%" stop-color="#6b635a" />
+              <stop offset="100%" stop-color="#3a3530" />
+            </linearGradient>
+          </defs>
+          <rect class="bulb-halo" x="0" y="0" width="360" height="185" fill="url(#lampGlow)" />
+          <rect x="70" y="6" width="220" height="5" rx="2.5" fill="url(#foilGrad)" />
+          <g fill="#25201b">
+            <rect x="346" y="28" width="8" height="4" rx="2" />
+            <rect x="346" y="37" width="8" height="4" rx="2" />
+            <rect x="6" y="142" width="8" height="4" rx="2" />
+            <rect x="6" y="151" width="8" height="4" rx="2" />
+          </g>
+          <g>
+            <rect x="169" y="11" width="22" height="12" rx="3" fill="#463f38" stroke="#62584f" stroke-width="1" />
+            <path class="bulb-glass" d="M172 23 H188 L192 35 A15 15 0 1 1 168 35 Z" fill="#2e2a25" stroke="#5c534a" stroke-width="1.2" />
+            <path class="bulb-filament" d="M175 34 L178 44 L180 39 L182 44 L185 34" fill="none" stroke="#6d6257" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+          <g class="heat-waves" stroke="#fbbf24" stroke-width="1.5" fill="none" stroke-linecap="round">
+            <path class="heat-wave-line" d="M145 64 Q140 74 146 84" />
+            <path class="heat-wave-line" d="M180 68 Q175 78 181 88" />
+            <path class="heat-wave-line" d="M215 64 Q220 74 214 84" />
+          </g>
+          <g transform="translate(22, 86)">
+            <rect x="0" y="0" width="16" height="24" rx="3" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1" />
+            <g fill="#4b5563">
+              <rect x="3" y="4" width="3" height="3" rx="0.5" /><rect x="10" y="4" width="3" height="3" rx="0.5" />
+              <rect x="3" y="10" width="3" height="3" rx="0.5" /><rect x="10" y="10" width="3" height="3" rx="0.5" />
+            </g>
+            <circle class="dht-led" cx="8" cy="19" r="1.8" fill="#34d399" />
+            <text x="8" y="34" text-anchor="middle" fill="#7c7267" font-size="7" font-family="JetBrains Mono, monospace">DHT22</text>
+          </g>
+          <g class="egg-group">
+            <g transform="translate(100, 122)"><g class="egg-item" style="transform-origin: 0px -15px;">
+              <path d="M0 -34 C8 -34 13 -21 13 -11 C13 -3 8 0 0 0 C-8 0 -13 -3 -13 -11 C-13 -21 -8 -34 0 -34 Z" fill="url(#eggGrad)" />
+              <ellipse cx="-4" cy="-21" rx="2.5" ry="5" fill="#fff" opacity="0.35" transform="rotate(-14 -4 -21)" />
+              <path class="egg-rim" d="M-9 -25 C-6 -32 6 -32 9 -25" fill="none" stroke="#fde68a" stroke-width="1.5" stroke-linecap="round" />
+            </g></g>
+            <g transform="translate(154, 122)"><g class="egg-item" style="transform-origin: 0px -15px;">
+              <path d="M0 -36 C9 -36 14 -22 14 -12 C14 -3 8 0 0 0 C-8 0 -14 -3 -14 -12 C-14 -22 -9 -36 0 -36 Z" fill="url(#eggGrad)" />
+              <ellipse cx="-4.5" cy="-22" rx="2.6" ry="5.5" fill="#fff" opacity="0.38" transform="rotate(-14 -4.5 -22)" />
+              <path class="egg-rim" d="M-10 -26 C-6 -34 6 -34 10 -26" fill="none" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round" />
+              <path class="hatch-crack" d="M-9 -17 L-3 -14 L1 -18 L6 -13 L10 -16" fill="none" stroke="#452b15" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+            </g></g>
+            <g transform="translate(208, 122)"><g class="egg-item" style="transform-origin: 0px -15px;">
+              <path d="M0 -35 C8.5 -35 13.5 -22 13.5 -11.5 C13.5 -3 8 0 0 0 C-8 0 -13.5 -3 -13.5 -11.5 C-13.5 -22 -8.5 -35 0 -35 Z" fill="url(#eggGrad)" />
+              <ellipse cx="-4" cy="-21" rx="2.5" ry="5" fill="#fff" opacity="0.35" transform="rotate(-14 -4 -21)" />
+              <path class="egg-rim" d="M-9.5 -25 C-6 -33 6 -33 9.5 -25" fill="none" stroke="#fde68a" stroke-width="1.5" stroke-linecap="round" />
+              <path class="hatch-crack" d="M-8 -20 L-2 -16 L3 -21 L8 -17" fill="none" stroke="#452b15" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+            </g></g>
+            <g transform="translate(262, 122)"><g class="egg-item" style="transform-origin: 0px -15px;">
+              <path d="M0 -34 C8 -34 13 -21 13 -11 C13 -3 8 0 0 0 C-8 0 -13 -3 -13 -11 C-13 -21 -8 -34 0 -34 Z" fill="url(#eggGrad)" />
+              <ellipse cx="-4" cy="-21" rx="2.5" ry="5" fill="#fff" opacity="0.35" transform="rotate(-14 -4 -21)" />
+              <path class="egg-rim" d="M-9 -25 C-6 -32 6 -32 9 -25" fill="none" stroke="#fde68a" stroke-width="1.5" stroke-linecap="round" />
+            </g></g>
+          </g>
+          <rect x="64" y="122" width="232" height="7" rx="3.5" fill="#3c342c" stroke="#574c41" stroke-width="1" />
+          <line x1="78" y1="129" x2="78" y2="174" stroke="#332c25" stroke-width="2" />
+          <line x1="282" y1="129" x2="282" y2="174" stroke="#332c25" stroke-width="2" />
+          <g class="steam-group" fill="#38bdf8">
+            <circle class="steam-dot d1" cx="136" cy="148" r="2.2" />
+            <circle class="steam-dot d2" cx="180" cy="146" r="2.5" />
+            <circle class="steam-dot d3" cx="224" cy="148" r="2.2" />
+          </g>
+          <g>
+            <rect x="104" y="152" width="152" height="20" rx="5" fill="#1a1714" stroke="#474038" stroke-width="1.3" />
+            <rect id="waterFill" class="water-fill" x="108" y="159" width="144" height="10" rx="3" fill="#0284c7" opacity="0.85" />
+            <text x="180" y="167" text-anchor="middle" fill="#e0f2fe" font-size="7.5" font-family="JetBrains Mono, monospace" opacity="0.85">NAMPAN AIR</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="hatch-bar-wrap">
+        <div class="hatch-bar-meta">
+          <span id="phaseLabel">Fase Inkubasi • Putar Telur Aktif</span>
+          <strong id="hatchPct" class="mono">24%</strong>
+        </div>
+        <div class="hatch-track">
+          <div id="dayProgressFill" class="hatch-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KARTU SUHU & KELEMBAPAN -->
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-top">
+          <span class="kicker">Suhu Ruang</span>
+          <span id="tempDelta" class="delta-pill mono">Stabil</span>
+        </div>
+        <div class="metric-big mono">
+          <span id="tempVal">--.-</span><small>°C</small>
+        </div>
+        <div class="meter-rail"><div id="tempMarker" class="meter-pin" style="left: 50%"></div></div>
+        <span id="tempTag" class="tag ok">Menunggu...</span>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-top">
+          <span class="kicker">Kelembapan</span>
+          <span id="humDelta" class="delta-pill mono">Stabil</span>
+        </div>
+        <div class="metric-big mono">
+          <span id="humVal">--</span><small>%</small>
+        </div>
+        <div class="meter-rail"><div id="humMarker" class="meter-pin" style="left: 50%"></div></div>
+        <span id="humTag" class="tag ok">Menunggu...</span>
+      </div>
+    </div>
+
+    <!-- GRAFIK & REPORT MONITORING -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Grafik & Report Suhu</span>
+        <span id="chartRange" class="chart-meta mono">Target 37.5–38.0°C</span>
+      </div>
+
+      <!-- Pilihan Resolusi Waktu -->
+      <div class="range-tabs">
+        <button id="tab-sec" class="active" onclick="setRange('sec')">Detik</button>
+        <button id="tab-min" onclick="setRange('min')">Menit</button>
+        <button id="tab-1h" onclick="setRange('1h')">1 Jam</button>
+        <button id="tab-24h" onclick="setRange('24h')">24 Jam</button>
+      </div>
+
+      <!-- Bar Inspeksi Saat Hover / Sentuh -->
+      <div id="inspectBar" class="inspect-bar mono">
+        <span>Geser/sentuh grafik untuk cek jam</span>
+        <span id="sampleCounter">0 data</span>
+      </div>
+
+      <div class="chart-wrap">
+        <canvas id="tempChart"></canvas>
+      </div>
+
+      <div class="chart-legend">
+        <span class="leg-item"><span class="leg-swatch" style="background:#f59e0b"></span> Suhu (°C)</span>
+        <span class="leg-item"><span class="leg-box" style="background:rgba(52,211,153,0.22);border:1px solid #34d399"></span> Target Ideal</span>
+        <span class="leg-item"><span class="leg-box" style="background:rgba(251,113,133,0.28);border:1px solid #fb7185"></span> Alat Mati / Offline</span>
+      </div>
+
+      <!-- Ringkasan Report Sesuai Rentang -->
+      <div class="report-grid">
+        <div class="rep-box">
+          <div class="rep-label">Min / Avg / Max</div>
+          <div id="repTempRange" class="rep-val mono">-- / --</div>
+          <div id="repTempAvg" class="rep-sub mono">Avg --.-°C</div>
+        </div>
+        <div class="rep-box">
+          <div class="rep-label">Uptime Alat</div>
+          <div id="repUptime" class="rep-val mono ok">100%</div>
+          <div id="repOutages" class="rep-sub">0x mati</div>
+        </div>
+        <div class="rep-box">
+          <div class="rep-label">Lampu Aktif</div>
+          <div id="repLampPct" class="rep-val mono warn">0%</div>
+          <div id="repSpan" class="rep-sub">Periode Detik</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LOG INSIDEN & MATI -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Log Insiden & Deteksi Mati</span>
+        <div class="log-head-actions">
+          <button class="btn-mini" onclick="exportCsv()">↓ CSV</button>
+          <button class="btn-mini ghost" onclick="clearLogs()">Reset</button>
+        </div>
+      </div>
+      <div id="eventList" class="event-list">
+        <div class="empty-log">Belum ada insiden. Alat sedang dipantau secara berkala.</div>
+      </div>
+    </div>
+
+    <!-- KONTROL PEMANAS & MODE -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Kontrol Pemanas</span>
+        <span id="modeSub" class="chart-meta">Thermostat Lokal Aktif</span>
+      </div>
+      <div class="seg-control">
+        <button id="btnAuto" class="active" onclick="setMode('AUTO')">AUTO</button>
+        <button id="btnManual" onclick="setMode('MANUAL')">MANUAL</button>
+      </div>
+      <div id="manualPanel" class="manual-drawer">
+        <button id="btnLampToggle" class="power-btn turn-on" onclick="toggleManualLamp()">
+          <span id="lampBtnLabel">Nyalakan Lampu Pijar</span>
+        </button>
+        <div class="safe-note">Pengaman aktif: otomatis kembali ke AUTO setelah 5 menit.</div>
+      </div>
+    </div>
+
+    <!-- JADWAL PUTAR TELUR -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Jadwal Putar Telur (Manual)</span>
+        <span id="turnRatio" class="chart-meta mono">0 / 3 kali</span>
+      </div>
+      <div class="turn-row">
+        <div class="turn-info">
+          <div id="turnCountdown" class="turn-next">Berikutnya: <strong class="mono">--j --m</strong></div>
+          <div id="turnSlots" class="turn-slots">
+            <span class="slot-dot"></span><span class="slot-dot"></span><span class="slot-dot"></span>
+          </div>
+        </div>
+        <div class="turn-actions">
+          <button id="btnTurned" class="btn-turn" onclick="markTurned()">✓ Sudah Putar</button>
+          <button class="btn-reset-link" onclick="resetTurn()">Reset harian</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TARGET SUHU & FASE -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="kicker">Preset Fase & Target Suhu</span>
+      </div>
+      <div class="phase-grid">
+        <button id="preset1" class="phase-btn active" onclick="setPreset('1-18')">
+          <b>Hari 1–18</b>
+          <small>Inkubasi • 37.5–38.0°C</small>
+        </button>
+        <button id="preset2" class="phase-btn" onclick="setPreset('19-21')">
+          <b>Hari 19–21</b>
+          <small>Lockdown • 37.2–37.5°C</small>
+        </button>
+      </div>
+      <div class="target-row">
+        <div class="field">
+          <label>Min (°C)</label>
+          <input id="minInput" class="mono" type="number" step="0.1" value="37.5" />
+        </div>
+        <div class="field">
+          <label>Max (°C)</label>
+          <input id="maxInput" class="mono" type="number" step="0.1" value="38.0" />
+        </div>
+        <button class="btn-save" onclick="saveTarget()">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Perintah terkirim ke ESP32</div>
+
+  <script>
+    const BROKER_WSS = "wss://broker.emqx.io:8084/mqtt";
+    const MAX_LOG_AGE_MS = 24 * 3600 * 1000; // Simpan riwayat 24 jam
+
+    const RANGE_CFG = {
+      sec:  { label: "5 Menit (Per Detik)", windowMs: 5 * 60 * 1000,   bucketMs: 0 },
+      min:  { label: "30 Menit (Per Menit)", windowMs: 30 * 60 * 1000, bucketMs: 60 * 1000 },
+      "1h": { label: "1 Jam Terakhir",       windowMs: 60 * 60 * 1000, bucketMs: 60 * 1000 },
+      "24h":{ label: "24 Jam Terakhir",      windowMs: 24 * 3600 * 1000, bucketMs: 10 * 60 * 1000 }
+    };
+
+    let client = null;
+    let topicId = localStorage.getItem("inkubator_topic") || "inkubator-telur-001";
+    let offlineTimeoutMs = parseInt(localStorage.getItem("inkubator_timeout") || "35000", 10);
+    let activeRange = "sec";
+
+    document.getElementById("topicInput").value = topicId;
+    document.getElementById("topicSubtitle").textContent = "ID: " + topicId;
+    document.getElementById("timeoutSelect").value = String(offlineTimeoutMs);
+
+    let state = {
+      temp: 37.7, hum: 58, lamp: false, mode: "AUTO",
+      minT: 37.5, maxT: 38.0, phase: "1-18", day: 5,
+      turnCount: 0, turnTarget: 3, nextTurnSec: 0
+    };
+
+    let logs = [];   // [{ ts, temp, hum, lamp }]
+    let events = []; // [{ ts, type, title, detail }]
+    let lastMsgTime = 0;
+    let wasOnline = false;
+    let offlineSince = 0;
+    let lastAlertTs = { overheat: 0, cold: 0 };
+    let toastTimer = null;
+    let hoverX = null;
+    let chartCache = null;
+
+    function logKey() { return "ink_logs_v2_" + topicId; }
+    function evKey()  { return "ink_ev_v2_" + topicId; }
+
+    function loadStorage() {
+      try {
+        const now = Date.now();
+        const rawLogs = JSON.parse(localStorage.getItem(logKey()) || "[]");
+        logs = rawLogs.filter(x => x && (now - x.ts) <= MAX_LOG_AGE_MS);
+        const rawEv = JSON.parse(localStorage.getItem(evKey()) || "[]");
+        events = rawEv.filter(x => x && (now - x.ts) <= MAX_LOG_AGE_MS);
+        if (logs.length) {
+          const last = logs[logs.length - 1];
+          state.temp = last.temp;
+          state.hum = last.hum;
+          state.lamp = !!last.lamp;
+        }
+      } catch (e) {
+        logs = [];
+        events = [];
+      }
+    }
+
+    function saveStorage() {
+      const now = Date.now();
+      // Pertahankan resolusi tinggi untuk 1 jam terakhir, ringkas per menit untuk data > 1 jam
+      const oneHourAgo = now - 3600 * 1000;
+      const cutoff = now - MAX_LOG_AGE_MS;
+      if (logs.length > 2600) {
+        const recent = [];
+        const olderMap = new Map();
+        for (const p of logs) {
+          if (p.ts < cutoff) continue;
+          if (p.ts >= oneHourAgo) {
+            recent.push(p);
+          } else {
+            const bucket = Math.floor(p.ts / 60000) * 60000;
+            olderMap.set(bucket, p);
+          }
+        }
+        logs = [...olderMap.values(), ...recent].sort((a, b) => a.ts - b.ts);
+      }
+      try {
+        localStorage.setItem(logKey(), JSON.stringify(logs));
+        localStorage.setItem(evKey(), JSON.stringify(events.slice(-80)));
+      } catch (e) {
+        // Jika penuh, pangkas separuh data lama
+        logs = logs.slice(-1200);
+        localStorage.setItem(logKey(), JSON.stringify(logs));
+      }
+    }
+
+    function pushEvent(type, title, detail, ts = Date.now()) {
+      events.push({ ts, type, title, detail });
+      if (events.length > 100) events.shift();
+      saveStorage();
+      renderEvents();
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function toggleSettings() {
+      document.getElementById("settingsDrawer").classList.toggle("open");
+      document.getElementById("btnSettings").classList.toggle("active");
+    }
+
+    function updateTimeoutSetting() {
+      offlineTimeoutMs = parseInt(document.getElementById("timeoutSelect").value, 10);
+      localStorage.setItem("inkubator_timeout", String(offlineTimeoutMs));
+      showToast(`Batas deteksi mati: ${offlineTimeoutMs / 1000} detik`);
+      drawChartAndReport();
+    }
+
+    function setRange(r) {
+      activeRange = r;
+      ["sec", "min", "1h", "24h"].forEach(id => {
+        document.getElementById("tab-" + id).classList.toggle("active", id === r);
+      });
+      hoverX = null;
+      drawChartAndReport();
+    }
+
+    function connectMqtt() {
+      if (client) client.end(true);
+      const clientId = "hp-inkubator-" + Math.random().toString(16).slice(2, 8);
+      client = mqtt.connect(BROKER_WSS, { clientId, clean: true, reconnectPeriod: 3000 });
+
+      client.on("connect", () => {
+        client.subscribe(topicId + "/telemetry");
+      });
+
+      client.on("message", (topic, message) => {
+        try {
+          const data = JSON.parse(message.toString());
+          const now = Date.now();
+
+          // Cek apakah baru pulih dari mati/offline
+          if (!wasOnline && offlineSince > 0) {
+            const dur = formatShortDur(now - offlineSince);
+            pushEvent("online", "Alat Menyala Kembali", `Terputus selama ${dur}`, now);
+            offlineSince = 0;
+          } else if (!wasOnline && logs.length > 0) {
+            const prevTs = logs[logs.length - 1].ts;
+            if (now - prevTs > offlineTimeoutMs) {
+              pushEvent("offline", "Terdeteksi Jeda / Mati", `Tidak ada data selama ${formatShortDur(now - prevTs)}`, prevTs + offlineTimeoutMs);
+              pushEvent("online", "Koneksi Kembali Aktif", `Suhu saat menyala ${Number(data.temp).toFixed(1)}°C`, now);
+            }
+          }
+
+          wasOnline = true;
+          lastMsgTime = now;
+          state = { ...state, ...data };
+
+          if (typeof data.temp === "number" && typeof data.hum === "number") {
+            const prev = logs.length ? logs[logs.length - 1] : null;
+            // Simpan setiap paket baru (jarak minimal 1 detik agar tidak duplikat)
+            if (!prev || (now - prev.ts) >= 900) {
+              logs.push({ ts: now, temp: data.temp, hum: data.hum, lamp: !!data.lamp });
+              saveStorage();
+            }
+
+            // Log insiden suhu ekstrem (cooldown 3 menit agar tidak spam)
+            if (data.temp > state.maxT + 0.5 && (now - lastAlertTs.overheat) > 180000) {
+              lastAlertTs.overheat = now;
+              pushEvent("overheat", "Suhu Overheat", `Mencapai ${data.temp.toFixed(1)}°C (batas ${state.maxT.toFixed(1)}°C)`, now);
+            } else if (data.temp < state.minT - 1.0 && (now - lastAlertTs.cold) > 180000) {
+              lastAlertTs.cold = now;
+              pushEvent("cold", "Suhu Terlalu Dingin", `Turun ke ${data.temp.toFixed(1)}°C (min ${state.minT.toFixed(1)}°C)`, now);
+            }
+          }
+
+          renderUI();
+        } catch (e) { console.error(e); }
+      });
+    }
+
+    function sendCmd(obj, feedbackText) {
+      if (!client || !client.connected) {
+        showToast("Belum terhubung ke broker MQTT");
+        return;
+      }
+      client.publish(topicId + "/control", JSON.stringify(obj));
+      if (feedbackText) showToast(feedbackText);
+    }
+
+    function reconnectTopic() {
+      const val = document.getElementById("topicInput").value.trim();
+      if (!val) return;
+      topicId = val;
+      localStorage.setItem("inkubator_topic", topicId);
+      document.getElementById("topicSubtitle").textContent = "ID: " + topicId;
+      lastMsgTime = 0;
+      wasOnline = false;
+      offlineSince = 0;
+      loadStorage();
+      renderUI();
+      connectMqtt();
+      toggleSettings();
+      showToast("Menghubungkan ke " + topicId);
+    }
+
+    function setMode(mode) { sendCmd({ mode }, `Mode ${mode} diaktifkan`); }
+    function toggleManualLamp() {
+      const next = !state.lamp;
+      sendCmd({ mode: "MANUAL", lamp: next }, next ? "Menyalakan lampu..." : "Mematikan lampu...");
+    }
+    function markTurned() {
+      const chamber = document.getElementById("chamberWrap");
+      chamber.classList.remove("turning");
+      void chamber.offsetWidth;
+      chamber.classList.add("turning");
+      sendCmd({ cmd: "turned" }, "Putaran telur dicatat!");
+    }
+    function resetTurn() { sendCmd({ cmd: "resetTurn" }, "Hitungan putar direset ke 0"); }
+    function setPreset(phase) {
+      sendCmd({ phase }, phase === "1-18" ? "Preset Hari 1–18 aktif" : "Preset Lockdown aktif");
+      document.getElementById("minInput").value = phase === "1-18" ? 37.5 : 37.2;
+      document.getElementById("maxInput").value = phase === "1-18" ? 38.0 : 37.5;
+    }
+    function saveTarget() {
+      const minT = parseFloat(document.getElementById("minInput").value);
+      const maxT = parseFloat(document.getElementById("maxInput").value);
+      if (isNaN(minT) || isNaN(maxT) || minT >= maxT) {
+        showToast("Suhu Min harus lebih kecil dari Max");
+        return;
+      }
+      sendCmd({ minT, maxT }, `Target disimpan: ${minT}–${maxT}°C`);
+    }
+    function editDay() {
+      const d = prompt("Masukkan hari inkubasi saat ini (1 – 21):", state.day);
+      const num = parseInt(d, 10);
+      if (!isNaN(num) && num >= 1 && num <= 21) sendCmd({ day: num }, `Diubah ke Hari ${num}`);
+    }
+
+    function clearLogs() {
+      if (!confirm("Hapus semua riwayat grafik dan log insiden?")) return;
+      logs = [];
+      events = [];
+      localStorage.removeItem(logKey());
+      localStorage.removeItem(evKey());
+      renderUI();
+      showToast("Riwayat berhasil direset");
+    }
+
+    function exportCsv() {
+      if (!logs.length) {
+        showToast("Belum ada data untuk diunduh");
+        return;
+      }
+      const cfg = RANGE_CFG[activeRange];
+      const winStart = Date.now() - cfg.windowMs;
+      const subset = logs.filter(p => p.ts >= winStart);
+      if (!subset.length) {
+        showToast("Tidak ada data di rentang ini");
+        return;
+      }
+      let csv = "Waktu,Suhu_C,Kelembapan_Persen,Status_Lampu\n";
+      for (const p of subset) {
+        const dt = new Date(p.ts).toLocaleString("id-ID").replace(",", "");
+        csv += `"${dt}",${p.temp.toFixed(1)},${p.hum.toFixed(1)},${p.lamp ? "ON" : "OFF"}\n`;
+      }
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `report-inkubator-${activeRange}-${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Laporan CSV diunduh");
+    }
+
+    function formatDuration(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return `${String(h).padStart(2, "0")}j ${String(m).padStart(2, "0")}m`;
+    }
+
+    function formatShortDur(ms) {
+      const sec = Math.max(1, Math.round(ms / 1000));
+      if (sec < 60) return `${sec} dtk`;
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      if (m < 60) return s > 0 ? `${m}m ${s}d` : `${m} mnt`;
+      const h = Math.floor(m / 60);
+      const remM = m % 60;
+      return `${h}j ${remM}m`;
+    }
+
+    function fmtClock(ts, withSec = true) {
+      const d = new Date(ts);
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      const ss = String(d.getSeconds()).padStart(2, "0");
+      return withSec ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+    }
+
+    function clampPct(val, min, max) {
+      return Math.max(5, Math.min(95, ((val - min) / (max - min)) * 100));
+    }
+
+    function updateDeltaBadges() {
+      const td = document.getElementById("tempDelta");
+      const hd = document.getElementById("humDelta");
+      if (logs.length < 2) {
+        td.textContent = "Stabil"; td.className = "delta-pill mono";
+        hd.textContent = "Stabil"; hd.className = "delta-pill mono";
+        return;
+      }
+      const cur = logs[logs.length - 1];
+      const prev = logs[logs.length - 2];
+      const dT = +(cur.temp - prev.temp).toFixed(1);
+      const dH = Math.round(cur.hum - prev.hum);
+
+      if (dT > 0) { td.textContent = `▲ +${dT.toFixed(1)}°`; td.className = "delta-pill mono up"; }
+      else if (dT < 0) { td.textContent = `▼ ${dT.toFixed(1)}°`; td.className = "delta-pill mono down"; }
+      else { td.textContent = "● Stabil"; td.className = "delta-pill mono"; }
+
+      if (dH > 0) { hd.textContent = `▲ +${dH}%`; hd.className = "delta-pill mono up"; }
+      else if (dH < 0) { hd.textContent = `▼ ${dH}%`; hd.className = "delta-pill mono down"; }
+      else { hd.textContent = "● Stabil"; hd.className = "delta-pill mono"; }
+    }
+
+    function renderEvents() {
+      const list = document.getElementById("eventList");
+      if (!events.length) {
+        list.innerHTML = `<div class="empty-log">Belum ada insiden. Jika alat tiba-tiba mati atau suhu ekstrem, catatan muncul otomatis di sini.</div>`;
+        return;
+      }
+      const latest = [...events].reverse().slice(0, 20);
+      list.innerHTML = latest.map(ev => `
+        <div class="event-item">
+          <span class="ev-dot ${ev.type}"></span>
+          <div class="ev-body">
+            <div class="ev-top">
+              <span class="ev-title">${ev.title}</span>
+              <span class="ev-time mono">${fmtClock(ev.ts, true)}</span>
+            </div>
+            <div class="ev-detail">${ev.detail}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderUI() {
+      document.getElementById("dayPill").innerHTML = `Hari ${state.day} <span>/ 21</span>`;
+      const pct = Math.min(100, Math.max(5, Math.round((state.day / 21) * 100)));
+      document.getElementById("dayProgressFill").style.width = pct + "%";
+      document.getElementById("hatchPct").textContent = pct + "%";
+      document.getElementById("phaseLabel").textContent =
+        state.phase === "19-21" ? "Fase Lockdown • Menunggu Menetas" : "Fase Inkubasi • Putar Telur Aktif";
+
+      const humMin = state.phase === "19-21" ? 65 : 55;
+      const humMax = state.phase === "19-21" ? 75 : 62;
+      const chamber = document.getElementById("chamberWrap");
+      chamber.classList.toggle("lamp-on", !!state.lamp);
+      chamber.classList.toggle("lockdown", state.phase === "19-21");
+      chamber.classList.toggle("low-hum", state.hum < humMin);
+
+      const waterH = Math.max(4, Math.min(13, Math.round(((state.hum - 30) / 50) * 12)));
+      const wf = document.getElementById("waterFill");
+      wf.setAttribute("height", waterH);
+      wf.setAttribute("y", 169 - waterH);
+
+      const badge = document.getElementById("lampBadge");
+      badge.className = state.lamp ? "lamp-pill on" : "lamp-pill";
+      document.getElementById("lampStatusText").textContent = state.lamp ? "PEMANAS NYALA" : "PEMANAS MATI";
+
+      document.getElementById("tempVal").textContent = state.temp.toFixed(1);
+      document.getElementById("tempMarker").style.left = clampPct(state.temp, state.minT - 1.5, state.maxT + 1.5) + "%";
+      const tt = document.getElementById("tempTag");
+      if (state.temp < state.minT) { tt.textContent = "Dingin • Memanaskan"; tt.className = "tag cold"; }
+      else if (state.temp > state.maxT + 0.3) { tt.textContent = "Overheat!"; tt.className = "tag danger"; }
+      else { tt.textContent = "Suhu Ideal"; tt.className = "tag ok"; }
+
+      document.getElementById("humVal").textContent = Math.round(state.hum);
+      document.getElementById("humMarker").style.left = clampPct(state.hum, humMin - 15, humMax + 15) + "%";
+      const ht = document.getElementById("humTag");
+      if (state.hum < humMin) { ht.textContent = "Isi Air Nampan"; ht.className = "tag warn"; }
+      else if (state.hum > humMax) { ht.textContent = "Terlalu Lembap"; ht.className = "tag cold"; }
+      else { ht.textContent = "Lembap Ideal"; ht.className = "tag ok"; }
+
+      updateDeltaBadges();
+
+      document.getElementById("btnAuto").className = state.mode === "AUTO" ? "active" : "";
+      document.getElementById("btnManual").className = state.mode === "MANUAL" ? "active" : "";
+      document.getElementById("modeSub").textContent = state.mode === "AUTO" ? "Thermostat Lokal Aktif" : "Kendali Penuh dari HP";
+      document.getElementById("manualPanel").className = state.mode === "MANUAL" ? "manual-drawer show" : "manual-drawer";
+
+      const btnLamp = document.getElementById("btnLampToggle");
+      btnLamp.className = state.lamp ? "power-btn turn-off" : "power-btn turn-on";
+      document.getElementById("lampBtnLabel").textContent = state.lamp ? "Matikan Lampu Pijar" : "Nyalakan Lampu Pijar";
+
+      const btnTurn = document.getElementById("btnTurned");
+      if (state.phase === "19-21") {
+        document.getElementById("turnCountdown").innerHTML = `<strong style="color:#fbbf24">Lockdown:</strong> Jangan putar telur`;
+        btnTurn.disabled = true;
+      } else {
+        document.getElementById("turnCountdown").innerHTML = `Berikutnya: <strong class="mono">${formatDuration(state.nextTurnSec)}</strong>`;
+        btnTurn.disabled = false;
+      }
+      document.getElementById("turnRatio").textContent = `${state.turnCount} / ${state.turnTarget} kali`;
+
+      const slotsWrap = document.getElementById("turnSlots");
+      const target = Math.max(3, state.turnTarget || 3);
+      slotsWrap.innerHTML = "";
+      for (let i = 0; i < target; i++) {
+        const dot = document.createElement("span");
+        dot.className = i < state.turnCount ? "slot-dot done" : "slot-dot";
+        slotsWrap.appendChild(dot);
+      }
+
+      document.getElementById("preset1").className = state.phase === "1-18" ? "phase-btn active" : "phase-btn";
+      document.getElementById("preset2").className = state.phase === "19-21" ? "phase-btn active" : "phase-btn";
+      document.getElementById("chartRange").textContent = `Target ${state.minT.toFixed(1)}–${state.maxT.toFixed(1)}°C`;
+
+      if (document.activeElement.id !== "minInput") document.getElementById("minInput").value = state.minT;
+      if (document.activeElement.id !== "maxInput") document.getElementById("maxInput").value = state.maxT;
+
+      renderEvents();
+      drawChartAndReport();
+    }
+
+    function aggregateLogs(raw, bucketMs) {
+      if (!bucketMs || raw.length === 0) return raw;
+      const map = new Map();
+      for (const p of raw) {
+        const key = Math.floor(p.ts / bucketMs) * bucketMs;
+        if (!map.has(key)) {
+          map.set(key, { ts: key + bucketMs / 2, sumT: 0, sumH: 0, minT: p.temp, maxT: p.temp, lampOn: 0, n: 0 });
+        }
+        const b = map.get(key);
+        b.sumT += p.temp;
+        b.sumH += p.hum;
+        b.minT = Math.min(b.minT, p.temp);
+        b.maxT = Math.max(b.maxT, p.temp);
+        if (p.lamp) b.lampOn++;
+        b.n++;
+      }
+      return [...map.values()].sort((a, b) => a.ts - b.ts).map(b => ({
+        ts: b.ts,
+        temp: +(b.sumT / b.n).toFixed(2),
+        hum: +(b.sumH / b.n).toFixed(1),
+        minT: b.minT,
+        maxT: b.maxT,
+        lamp: b.lampOn >= b.n / 2
+      }));
+    }
+
+    function drawChartAndReport() {
+      const cfg = RANGE_CFG[activeRange];
+      const now = Date.now();
+      const winEnd = now;
+      const winStart = now - cfg.windowMs;
+      const rawInWin = logs.filter(p => p.ts >= winStart && p.ts <= winEnd);
+
+      // Deteksi segmen mati (gap melebihi threshold)
+      const gapLimit = Math.max(offlineTimeoutMs, cfg.bucketMs ? cfg.bucketMs * 1.6 : offlineTimeoutMs);
+      const outages = [];
+      let totalDownMs = 0;
+
+      if (rawInWin.length > 0) {
+        for (let i = 1; i < rawInWin.length; i++) {
+          const dt = rawInWin[i].ts - rawInWin[i - 1].ts;
+          if (dt > offlineTimeoutMs) {
+            outages.push({ start: rawInWin[i - 1].ts, end: rawInWin[i].ts });
+            totalDownMs += dt;
+          }
+        }
+        const lastRaw = rawInWin[rawInWin.length - 1];
+        if ((now - lastRaw.ts) > offlineTimeoutMs) {
+          outages.push({ start: lastRaw.ts, end: now });
+          totalDownMs += (now - lastRaw.ts);
+        }
+      }
+
+      // Hitung Report Ringkas
+      const repSpan = document.getElementById("repSpan");
+      repSpan.textContent = cfg.label.split(" ")[0] + " " + (cfg.label.split(" ")[1] || "");
+      document.getElementById("sampleCounter").textContent = `${rawInWin.length} data`;
+
+      if (rawInWin.length > 0) {
+        let mn = Infinity, mx = -Infinity, sum = 0, lampCount = 0;
+        for (const p of rawInWin) {
+          if (p.temp < mn) mn = p.temp;
+          if (p.temp > mx) mx = p.temp;
+          sum += p.temp;
+          if (p.lamp) lampCount++;
+        }
+        const avg = sum / rawInWin.length;
+        document.getElementById("repTempRange").textContent = `${mn.toFixed(1)}–${mx.toFixed(1)}`;
+        document.getElementById("repTempAvg").textContent = `Avg ${avg.toFixed(1)}°C`;
+
+        const monitoredSpan = Math.max(1000, now - rawInWin[0].ts);
+        const uptimePct = Math.max(0, Math.min(100, ((monitoredSpan - totalDownMs) / monitoredSpan) * 100));
+        const upEl = document.getElementById("repUptime");
+        upEl.textContent = `${uptimePct.toFixed(uptimePct < 100 ? 1 : 0)}%`;
+        upEl.className = uptimePct < 95 ? "rep-val mono danger" : "rep-val mono ok";
+        document.getElementById("repOutages").textContent =
+          outages.length ? `${outages.length}x mati (${formatShortDur(totalDownMs)})` : "Stabil • 0x mati";
+
+        const lampPct = Math.round((lampCount / rawInWin.length) * 100);
+        document.getElementById("repLampPct").textContent = `${lampPct}%`;
+      } else {
+        document.getElementById("repTempRange").textContent = "-- / --";
+        document.getElementById("repTempAvg").textContent = "Belum ada data";
+        document.getElementById("repUptime").textContent = "--";
+        document.getElementById("repOutages").textContent = "Menunggu ESP32";
+        document.getElementById("repLampPct").textContent = "--%";
+      }
+
+      // Render Canvas Grafik
+      const canvas = document.getElementById("tempChart");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const w = rect.width;
+      const h = rect.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const padL = 38, padR = 10, padT = 14, padB = 24;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      const pts = aggregateLogs(rawInWin, cfg.bucketMs);
+      const temps = pts.map(p => p.temp);
+      const allVals = temps.length ? [...temps, state.minT, state.maxT] : [state.minT, state.maxT, state.temp];
+      const rawMin = Math.min(...allVals);
+      const rawMax = Math.max(...allVals);
+      const spread = Math.max(1.2, rawMax - rawMin);
+      const minY = Math.floor((rawMin - spread * 0.25) * 10) / 10;
+      const maxY = Math.ceil((rawMax + spread * 0.25) * 10) / 10;
+
+      const mapX = (ts) => padL + ((ts - winStart) / (winEnd - winStart)) * plotW;
+      const mapY = (v) => padT + plotH - ((v - minY) / (maxY - minY || 1)) * plotH;
+
+      // Grid horizontal (3 garis terpisah rapi — tidak pernah tabrakan)
+      const yTicks = [maxY, (maxY + minY) / 2, minY];
+      ctx.font = "10px 'JetBrains Mono', monospace";
+      yTicks.forEach(val => {
+        const y = mapY(val);
+        ctx.strokeStyle = "rgba(154, 143, 130, 0.12)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#8a7f73";
+        ctx.fillText(val.toFixed(1), 2, y + 3.5);
+      });
+
+      // Area Target Ideal (Hijau)
+      const yTop = mapY(state.maxT);
+      const yBot = mapY(state.minT);
+      ctx.fillStyle = "rgba(52, 211, 153, 0.11)";
+      ctx.fillRect(padL, yTop, plotW, Math.max(3, yBot - yTop));
+      ctx.strokeStyle = "rgba(52, 211, 153, 0.45)";
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padL, yTop); ctx.lineTo(w - padR, yTop);
+      if (Math.abs(yBot - yTop) > 2) {
+        ctx.moveTo(padL, yBot); ctx.lineTo(w - padR, yBot);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Zona Merah "MATI / OFFLINE"
+      outages.forEach(o => {
+        const x1 = Math.max(padL, mapX(o.start));
+        const x2 = Math.min(w - padR, mapX(o.end));
+        const bw = Math.max(3, x2 - x1);
+        ctx.fillStyle = "rgba(251, 113, 133, 0.18)";
+        ctx.fillRect(x1, padT, bw, plotH);
+
+        // Garis diagonal halus di zona mati
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x1, padT, bw, plotH);
+        ctx.clip();
+        ctx.strokeStyle = "rgba(251, 113, 133, 0.25)";
+        ctx.lineWidth = 1;
+        for (let sx = x1 - plotH; sx < x2 + plotH; sx += 8) {
+          ctx.beginPath();
+          ctx.moveTo(sx, padT + plotH);
+          ctx.lineTo(sx + plotH, padT);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Border atas merah & label MATI jika cukup lebar
+        ctx.fillStyle = "#fb7185";
+        ctx.fillRect(x1, padT, bw, 2.5);
+        if (bw >= 34) {
+          ctx.fillStyle = "#fda4af";
+          ctx.font = "bold 9px 'JetBrains Mono', monospace";
+          ctx.fillText("MATI", x1 + bw / 2 - 11, padT + 14);
+        }
+      });
+
+      // Pecah kurva menjadi segmen-segmen (terputus kalau ada jeda mati)
+      const segments = [];
+      let curSeg = [];
+      for (let i = 0; i < pts.length; i++) {
+        if (i > 0 && (pts[i].ts - pts[i - 1].ts) > gapLimit) {
+          if (curSeg.length) segments.push(curSeg);
+          curSeg = [pts[i]];
+        } else {
+          curSeg.push(pts[i]);
+        }
+      }
+      if (curSeg.length) segments.push(curSeg);
+
+      // Gambar setiap segmen suhu
+      segments.forEach(seg => {
+        const coords = seg.map(p => ({ x: mapX(p.ts), y: mapY(p.temp), raw: p }));
+        if (coords.length === 1) {
+          ctx.fillStyle = "#f59e0b";
+          ctx.beginPath();
+          ctx.arc(coords[0].x, coords[0].y, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          return;
+        }
+
+        // Fill gradient bawah kurva
+        const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+        grad.addColorStop(0, "rgba(245, 158, 11, 0.26)");
+        grad.addColorStop(1, "rgba(245, 158, 11, 0.0)");
+        ctx.beginPath();
+        ctx.moveTo(coords[0].x, padT + plotH);
+        coords.forEach(c => ctx.lineTo(c.x, c.y));
+        ctx.lineTo(coords[coords.length - 1].x, padT + plotH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Garis utama
+        ctx.beginPath();
+        coords.forEach((c, idx) => idx === 0 ? ctx.moveTo(c.x, c.y) : ctx.lineTo(c.x, c.y));
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 2.2;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+
+        // Titik kecil untuk mode detik agar pergerakan tiap bacaan terasa jelas
+        if (activeRange === "sec" && coords.length <= 45) {
+          ctx.fillStyle = "#fde68a";
+          coords.forEach(c => {
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, 2, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+      });
+
+      // Titik aktif terakhir jika sedang online
+      if (pts.length && (now - pts[pts.length - 1].ts) <= gapLimit) {
+        const last = pts[pts.length - 1];
+        ctx.beginPath();
+        ctx.arc(mapX(last.ts), mapY(last.temp), 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = "#fde68a";
+        ctx.fill();
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Label waktu Sumbu X (4 titik waktu)
+      ctx.fillStyle = "#8a7f73";
+      ctx.font = "9.5px 'JetBrains Mono', monospace";
+      const showSec = activeRange === "sec";
+      for (let i = 0; i <= 3; i++) {
+        const frac = i / 3;
+        const ts = winStart + frac * (winEnd - winStart);
+        const x = padL + frac * plotW;
+        const lbl = fmtClock(ts, showSec);
+        const tw = ctx.measureText(lbl).width;
+        const drawX = i === 0 ? x : (i === 3 ? x - tw : x - tw / 2);
+        ctx.fillText(lbl, drawX, h - 6);
+      }
+
+      chartCache = { pts, outages, winStart, winEnd, padL, padR, padT, plotW, plotH, mapX, mapY };
+
+      // Crosshair inspeksi saat hover / sentuh
+      if (hoverX !== null && hoverX >= padL && hoverX <= w - padR) {
+        const hoverTs = winStart + ((hoverX - padL) / plotW) * (winEnd - winStart);
+        ctx.strokeStyle = "rgba(245, 239, 230, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(hoverX, padT);
+        ctx.lineTo(hoverX, padT + plotH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const deadZone = outages.find(o => hoverTs >= o.start && hoverTs <= o.end);
+        const bar = document.getElementById("inspectBar");
+        if (deadZone) {
+          bar.innerHTML = `<span class="dead-txt">⚠ MATI / OFFLINE</span><span>${fmtClock(deadZone.start)} – ${fmtClock(deadZone.end)}</span>`;
+        } else if (pts.length) {
+          let nearest = pts[0], best = Infinity;
+          for (const p of pts) {
+            const d = Math.abs(p.ts - hoverTs);
+            if (d < best) { best = d; nearest = p; }
+          }
+          if (best <= Math.max(offlineTimeoutMs, (winEnd - winStart) * 0.08)) {
+            ctx.beginPath();
+            ctx.arc(mapX(nearest.ts), mapY(nearest.temp), 5, 0, Math.PI * 2);
+            ctx.fillStyle = "#fff";
+            ctx.fill();
+            ctx.strokeStyle = "#f59e0b";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            bar.innerHTML = `<span><strong>${nearest.temp.toFixed(1)}°C</strong> • ${Math.round(nearest.hum)}% • Lampu ${nearest.lamp ? "ON" : "OFF"}</span><span>${fmtClock(nearest.ts, true)}</span>`;
+          } else {
+            bar.innerHTML = `<span>Tidak ada rekaman di jam ${fmtClock(hoverTs, showSec)}</span><span>${rawInWin.length} data</span>`;
+          }
+        }
+      }
+    }
+
+    // Event sentuh & hover grafik
+    const chartEl = document.getElementById("tempChart");
+    function handlePointer(clientX) {
+      const rect = chartEl.getBoundingClientRect();
+      hoverX = clientX - rect.left;
+      drawChartAndReport();
+    }
+    chartEl.addEventListener("mousemove", e => handlePointer(e.clientX));
+    chartEl.addEventListener("touchstart", e => { if (e.touches[0]) handlePointer(e.touches[0].clientX); }, { passive: true });
+    chartEl.addEventListener("touchmove", e => { if (e.touches[0]) handlePointer(e.touches[0].clientX); }, { passive: true });
+    chartEl.addEventListener("mouseleave", () => {
+      hoverX = null;
+      document.getElementById("inspectBar").innerHTML = `<span>Geser/sentuh grafik untuk cek jam</span><span id="sampleCounter">${logs.length} data</span>`;
+      drawChartAndReport();
+    });
+
+    // Pantau status ONLINE / MATI tiap 1 detik
+    setInterval(() => {
+      const now = Date.now();
+      const online = lastMsgTime > 0 && (now - lastMsgTime) < offlineTimeoutMs;
+      const pill = document.getElementById("statusPill");
+      pill.className = online ? "status-chip online" : "status-chip";
+      document.getElementById("statusText").textContent = online ? "ONLINE" : "OFFLINE";
+
+      // Jika baru saja terputus, langsung catat insiden MATI
+      if (wasOnline && !online) {
+        wasOnline = false;
+        offlineSince = lastMsgTime;
+        pushEvent("offline", "Alat Terputus / Mati", `Tidak ada sinyal > ${offlineTimeoutMs / 1000} detik`, now);
+      }
+
+      // Refresh grafik tiap 2 detik agar waktu berjalan dan zona mati memanjang real-time
+      if (Math.floor(now / 1000) % 2 === 0) {
+        drawChartAndReport();
+      }
+    }, 1000);
+
+    window.addEventListener("resize", drawChartAndReport);
+    loadStorage();
+    renderUI();
+    connectMqtt();
+  </script>
+</body>
+</html>
